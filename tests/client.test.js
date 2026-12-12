@@ -82,12 +82,12 @@ function makeContext(overrides = {}) {
   return { ctx, calls, sessions, remote };
 }
 
-test('registers the new-session row, the picker overlay and the row mark', () => {
+test('registers the new-session row, the footer entry, the picker overlay and the row mark', () => {
   const { plugin } = loadPlugin();
   const { ctx, calls } = makeContext();
   plugin.apply(ctx);
   const names = calls.filter(([kind]) => kind === 'register').map(([, options]) => options.name);
-  assert.deepEqual(names, ['sidebar.session.action', 'shell.overlay', 'sidebar.session.row.leading']);
+  assert.deepEqual(names, ['sidebar.session.action', 'sidebar.footer.action', 'shell.overlay', 'sidebar.session.row.leading']);
   const ids = calls.filter(([kind]) => kind === 'register').map(([, options]) => options.id);
   assert.equal(new Set(ids).size, ids.length, 'occupant ids must be distinct');
   assert.deepEqual(plugin.inject, ['slots', 'locale', 'uiWorkspace', 'remote', 'sessions']);
@@ -154,6 +154,21 @@ test('startMiniMax surfaces a refused model selection, drops the Session and ope
   await assert.rejects(plugin.createActions(ctx).startMiniMax('ws-1'), /provider-models-unavailable/);
   assert.deepEqual(sessions.opened, []);
   assert.deepEqual(sessions.archived, ['sess-new']);
+});
+
+test('the shipped new-session navigator asks first, and the dialog can pass through', () => {
+  const { plugin } = loadPlugin();
+  const { ctx, sessions } = makeContext();
+  plugin.apply(ctx);
+  // The workspace row's "+" calls this with no options: it must not create yet.
+  ctx.uiWorkspace.startSession('ws-plus');
+  assert.deepEqual(sessions.started, []);
+  // Draft-carrying calls keep the shipped behaviour.
+  ctx.uiWorkspace.startSession('ws-draft', { prompt: 'hi' });
+  assert.deepEqual(sessions.started, ['ws-draft']);
+  // The dialog's own native branch continues into the shipped flow exactly once.
+  plugin.createActions(ctx).startNative('ws-native');
+  assert.deepEqual(sessions.started, ['ws-draft', 'ws-native']);
 });
 
 test('the row mark asks the controller to load the projection once per Session', () => {

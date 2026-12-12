@@ -19,6 +19,8 @@ window.__ModuleLoader__.load({
     const ns = 'dsh-orac';
     const provider = 'minimax-code';
     const fallbackModel = 'minimax/MiniMax-M3.1-Flash';
+    /** The official MiniMax mark, white on transparent (extracted from minimax.io). */
+    const ICON = 'data:image/png;base64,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';
 
     const en = {
       newSession: 'New session',
@@ -57,6 +59,10 @@ window.__ModuleLoader__.load({
 
     /** Sessions this page started on the MiniMax route, marked before the log is persisted. */
     const started = new Set();
+    /** Workspace the shipped "+" asked for, read by the dialog when it opens. */
+    let pendingWorkspaceId;
+    /** True while the dialog itself continues into the shipped new-session flow. */
+    let nativeCall = false;
 
     /** Two-way state shared by the row button and the overlay dialog. */
     const picker = { open: false, listeners: new Set() };
@@ -75,15 +81,18 @@ window.__ModuleLoader__.load({
       return open;
     }
 
-    /** The MiniMax mark: a spark cut from a rounded square, drawn inline. */
+    /** The official MiniMax mark, at whatever size the seat needs. */
     function Mark({ size = 14 }) {
-      return h('svg', {
-        width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
-        'aria-hidden': 'true', focusable: 'false', className: 'dshmc-mark-glyph',
-      }, h('path', {
-        d: 'M8 1.4 9.7 6.3 14.6 8 9.7 9.7 8 14.6 6.3 9.7 1.4 8 6.3 6.3Z',
-        fill: 'currentColor',
-      }));
+      return h('img', {
+        src: ICON,
+        width: size,
+        height: size,
+        className: 'dshmc-minimax-icon',
+        style: { width: size + 'px', height: size + 'px' },
+        alt: '',
+        'aria-hidden': 'true',
+        draggable: 'false',
+      });
     }
 
     /**
@@ -106,7 +115,8 @@ window.__ModuleLoader__.load({
 
       /** Start a DSH-native conversation in the chosen workspace. */
       function startNative(workspaceId) {
-        ctx.uiWorkspace.startSession(workspaceId);
+        nativeCall = true;
+        try { ctx.uiWorkspace.startSession(workspaceId); } finally { nativeCall = false; }
       }
 
       /** Start a conversation bound to the `minimax-code` model route. */
@@ -155,6 +165,21 @@ window.__ModuleLoader__.load({
         wide ? h('span', { className: 'dshmc-new-hint' }, h(Mark, { size: 12 })) : null);
     }
 
+    /** Sidebar-foot entry, always visible, so the picker is reachable without the row. */
+    function FooterAction({ wide, t }) {
+      const open = useOpen();
+      return h('button', {
+        type: 'button',
+        className: wide ? 'dshmc-foot dshmc-foot-wide' : 'dshmc-foot',
+        title: t('newSessionHint'),
+        'aria-haspopup': 'dialog',
+        'aria-expanded': open ? 'true' : 'false',
+        onClick: () => setOpen(true),
+      },
+      h(Mark, { size: 16 }),
+      wide ? h('span', { className: 'dshmc-foot-label' }, 'MiniMax') : null);
+    }
+
     /** The kind picker, seated in the frame-wide overlay layer. */
     function PickerDialog({ t, useWorkspaces, actions }) {
       const open = useOpen();
@@ -181,6 +206,7 @@ window.__ModuleLoader__.load({
         if (!open) return;
         setError('');
         setBusy('');
+        if (pendingWorkspaceId) setPickedId(pendingWorkspaceId);
         if (first.current && typeof first.current.focus === 'function') first.current.focus();
       }, [open]);
 
@@ -289,6 +315,10 @@ window.__ModuleLoader__.load({
 .dshmc-new-icon{display:inline-flex;width:16px;height:16px;flex:0 0 16px;align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary,#a8a8a8)}
 .dshmc-new-label{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dshmc-new-hint{display:inline-flex;align-items:center;color:var(--dsw-alias-label-tertiary,#7a7a7a)}
+.dshmc-foot{display:flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#a8a8a8);font:inherit;font-size:12.5px;cursor:pointer}
+.dshmc-foot:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.07));color:var(--dsw-alias-label-primary,#f2f2f2)}
+.dshmc-foot-wide{justify-content:flex-start}
+.dshmc-minimax-icon{display:block;object-fit:contain}
 .dshmc-row-mark{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsw-alias-state-business-primary,#4c8dff)}
 .dshmc-scrim{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.55));backdrop-filter:blur(3px)}
 .dshmc-dialog{width:min(520px,100%);max-height:calc(100vh - 48px);overflow:auto;padding:20px;border-radius:16px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-layer-1,#1c1c1e);color:var(--dsw-alias-label-primary,#f2f2f2);box-shadow:0 24px 64px rgba(0,0,0,.5)}
@@ -333,12 +363,35 @@ window.__ModuleLoader__.load({
           void ctx.sessions.refreshProjections(sessionId).catch(() => {});
         };
         const actions = createActions(ctx);
+        // The workspace row's "+" is shipped markup with no slot of its own, so
+        // the seat intercepts the navigator call it makes and asks first. Calls
+        // that carry draft options (and the dialog's own native branch) pass through.
+        ctx.effect(() => {
+          const target = ctx.uiWorkspace;
+          const original = target.startSession;
+          if (typeof original !== 'function') return () => {};
+          try {
+            target.startSession = function startSession(workspaceId, options) {
+              if (nativeCall || options !== undefined) return original.call(target, workspaceId, options);
+              pendingWorkspaceId = workspaceId;
+              setOpen(true);
+              return undefined;
+            };
+          } catch { return () => {}; }
+          return () => { target.startSession = original; };
+        });
 
         ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
           name: 'sidebar.session.action', id: 'minimax-new-session', locale: ns,
         }, props => h(React.Fragment, null,
           h('style', null, styles),
           h(NewSessionRow, { wide: props.wide !== false, t }))));
+
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action', id: 'minimax-new', order: 20, locale: ns,
+        }, props => h(React.Fragment, null,
+          h('style', null, styles),
+          h(FooterAction, { wide: props.wide !== false, t }))));
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay', id: 'minimax-picker', order: 900, locale: ns,
