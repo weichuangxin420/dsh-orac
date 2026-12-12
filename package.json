@@ -1,0 +1,25 @@
+{
+  "name": "dsh-minimax-code",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "description": "Run MiniMax Code (mcode acp) as a native DSH model route and mirror its conversations into DSH workspaces.",
+  "keywords": ["dsh-plugin", "deepseek-harness", "minimax", "acp"],
+  "engines": {
+    "node": "^22.19.0 || >=24"
+  },
+  "exports": {
+    ".": "./host/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["host", "cordis.patch.yml", "README.md"],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check host/index.js && node --check host/acp.js && node --check host/adapter.js && node --check host/importer.js && node --check host/turns.js && node --check host/store.js"
+  }
+}

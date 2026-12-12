@@ -1,0 +1,478 @@
+/**
+ * `minimax-code` model route backed by a live `mcode acp` session.
+ *
+ * The route is duck-typed against the harness `LlmAdapter` contract: one
+ * MiniMax Code session carries the provider's own history and tools, so the
+ * adapter forwards only the newest user turn and replays the answer as
+ * reasoning + text deltas. Harness tool schemas are intentionally ignored:
+ * MiniMax Code executes its own tools inside its own process.
+ */
+
+import { cleanUserText } from './session-store.js';
+import { blocksText, usageOf } from './turns.js';
+
+export const PROVIDER = 'minimax-code';
+export const PROVIDER_NAME = 'MiniMax Code';
+
+const EFFORT_VALUES = ['low', 'medium', 'high', 'xhigh', 'max'];
+const CATALOG_TTL_MS = 30 * 60 * 1000;
+const MAX_PROMPT_BLOCKS = 8;
+
+/** Error shape the harness understands: a code plus a human-readable message. */
+function adapterError(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function capitalize(value) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/** Map one ACP model entry onto the adapter's cached model description. */
+function describeModel(entry) {
+  const meta = entry?._meta?.['minimax-code/model'] ?? {};
+  const thinking = meta.thinking ?? {};
+  const efforts = Array.isArray(thinking.effortOptions)
+    ? thinking.effortOptions.filter((value) => EFFORT_VALUES.includes(value))
+    : [];
+  return {
+    id: String(entry.modelId),
+    name: typeof entry.name === 'string' && entry.name.length > 0 ? entry.name : String(entry.modelId),
+    description: typeof entry.description === 'string' ? entry.description : undefined,
+    efforts,
+    defaultEffort: EFFORT_VALUES.includes(thinking.defaultEffort) ? thinking.defaultEffort : undefined,
+    contextWindow: typeof meta.contextLimit === 'number' ? meta.contextLimit : undefined,
+  };
+}
+
+/** Async queue feeding ACP notifications into the adapter's generator. */
+function createQueue() {
+  const items = [];
+  let wake = null;
+  let closed = false;
+  return {
+    push(item) {
+      items.push(item);
+      if (wake !== null) {
+        const resume = wake;
+        wake = null;
+        resume();
+      }
+    },
+    close() {
+      closed = true;
+      if (wake !== null) {
+        const resume = wake;
+        wake = null;
+        resume();
+      }
+    },
+    async next() {
+      while (items.length === 0) {
+        if (closed) return { done: true, value: undefined };
+        await new Promise((resolve) => { wake = resolve; });
+      }
+      return { done: false, value: items.shift() };
+    },
+  };
+}
+
+/**
+ * Build the model adapter registered under the `minimax-code` provider route.
+ *
+ * @param {object} options
+ * @param {import('./acp.js').AcpClient} options.acp
+ * @param {import('./store.js').PluginStore} options.store
+ * @param {(message: string) => void} [options.log]
+ * @param {() => Promise<{ provider: string, model: string }>} options.defaultSelection
+ * @param {(options: any) => AsyncIterable<any>} options.delegateStream
+ */
+export function createAdapter(options) {
+  const { acp, store, log } = options;
+  let catalog = Array.isArray(store.catalog?.models) ? store.catalog.models : [];
+  let currentModelId = typeof store.catalog?.currentModelId === 'string' ? store.catalog.currentModelId : null;
+  let catalogFetchedAt = typeof store.catalog?.fetchedAt === 'number' ? store.catalog.fetchedAt : 0;
+  let catalogPromise = null;
+  /** DSH session id -> mcode session id */
+  const bindings = new Map();
+  /** mcode session id -> applied { model, effort } */
+  const applied = new Map();
+  /** DSH session id -> serialized prompt chain */
+  const chains = new Map();
+
+  for (const [mcodeSessionId, record] of Object.entries(store.mirrors)) {
+    if (record?.dshSessionId !== undefined) bindings.set(record.dshSessionId, mcodeSessionId);
+  }
+
+  const findMirror = (dshSessionId) => {
+    const known = bindings.get(dshSessionId);
+    if (known !== undefined) return store.mirrorOf(known);
+    for (const [mcodeSessionId, record] of Object.entries(store.mirrors)) {
+      if (record?.dshSessionId === dshSessionId) {
+        bindings.set(dshSessionId, mcodeSessionId);
+        return store.mirrorOf(mcodeSessionId);
+      }
+    }
+    return undefined;
+  };
+
+  /** Refresh the model catalog from a real session response. */
+  async function fetchCatalog(force) {
+    if (!force && catalog.length > 0 && Date.now() - catalogFetchedAt < CATALOG_TTL_MS) return catalog;
+    if (catalogPromise !== null) return catalogPromise;
+    catalogPromise = (async () => {
+      await acp.initialize();
+      // A fresh session reports the account's own defaults; resuming an
+      // arbitrary stored session would report that session's last model.
+      const created = await acp.newSession({ cwd: options.catalogCwd ?? process.env.HOME ?? '/tmp' });
+      const response = created;
+      if (typeof created?.sessionId === 'string') {
+        void acp.closeSession(created.sessionId).catch(() => {});
+      }
+      const list = Array.isArray(response?.models?.availableModels) ? response.models.availableModels : [];
+      catalog = list.map(describeModel);
+      if (typeof response?.models?.currentModelId === 'string') currentModelId = response.models.currentModelId;
+      if (currentModelId === null) currentModelId = catalog[0]?.id ?? null;
+      catalogFetchedAt = Date.now();
+      store.catalog = { models: catalog, currentModelId, fetchedAt: catalogFetchedAt };
+      void store.save();
+      return catalog;
+    })().finally(() => {
+      catalogPromise = null;
+    });
+    return catalogPromise;
+  }
+
+  /** Resolve (or create) the MiniMax Code session behind one DSH session. */
+  async function ensureSession(dshSessionId, cwd) {
+    const mirror = findMirror(dshSessionId);
+    if (mirror !== undefined) {
+      const mcodeSessionId = mirror.mcodeSessionId;
+      try {
+        const resumed = await acp.resumeSession({ sessionId: mcodeSessionId, cwd: mirror.cwd ?? cwd });
+        return {
+          mcodeSessionId,
+          cwd: mirror.cwd ?? cwd,
+          resumed: true,
+          currentModelId: typeof resumed?.models?.currentModelId === 'string' ? resumed.models.currentModelId : undefined,
+        };
+      } catch (error) {
+        log?.('[minimax-code] resume failed, starting a fresh MiniMax session: '
+          + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+    const created = await acp.newSession({ cwd });
+    const mcodeSessionId = String(created.sessionId);
+    store.remember(mcodeSessionId, {
+      mcodeSessionId,
+      dshSessionId,
+      cwd,
+      importedTurns: 0,
+      live: true,
+    });
+    bindings.set(dshSessionId, mcodeSessionId);
+    applied.delete(mcodeSessionId);
+    return {
+      mcodeSessionId,
+      cwd,
+      resumed: false,
+      currentModelId: typeof created?.models?.currentModelId === 'string' ? created.models.currentModelId : undefined,
+    };
+  }
+
+  /** Apply the requested model and reasoning effort to the MiniMax session. */
+  async function applyControls(mcodeSessionId, modelId, reasoningEffort, sessionModelId) {
+    const previous = applied.get(mcodeSessionId) ?? {};
+    const effort = mapEffort(reasoningEffort, modelId);
+    if (previous.model === undefined && typeof sessionModelId === 'string') previous.model = sessionModelId;
+    if (previous.permission === undefined && typeof options.permissionMode === 'string') {
+      try {
+        await acp.setConfigOption(mcodeSessionId, 'permissionMode', options.permissionMode);
+      } catch (error) {
+        log?.('[minimax-code] permissionMode failed: ' + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+    if (previous.model !== modelId) {
+      try {
+        await acp.setModel(mcodeSessionId, modelId);
+      } catch (error) {
+        log?.('[minimax-code] set_model failed: ' + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+    if (effort !== undefined && previous.effort !== effort) {
+      try {
+        await acp.setConfigOption(mcodeSessionId, 'thinkingEffort', effort);
+      } catch (error) {
+        log?.('[minimax-code] thinkingEffort failed: ' + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+    applied.set(mcodeSessionId, { model: modelId, effort, permission: options.permissionMode });
+  }
+
+  function mapEffort(reasoningEffort, modelId) {
+    if (typeof reasoningEffort !== 'string') {
+      const entry = catalog.find((candidate) => candidate.id === modelId);
+      return entry?.defaultEffort;
+    }
+    if (reasoningEffort === 'off' || reasoningEffort === 'minimal') return 'low';
+    return EFFORT_VALUES.includes(reasoningEffort) ? reasoningEffort : undefined;
+  }
+
+  function serialize(dshSessionId, task) {
+    const previous = chains.get(dshSessionId) ?? Promise.resolve();
+    const next = previous.then(task, task);
+    chains.set(dshSessionId, next.catch(() => {}));
+    return next;
+  }
+
+  const adapter = {
+    providerInfo(provider) {
+      return { id: provider, name: PROVIDER_NAME };
+    },
+
+    providerRetryPolicy() {
+      return undefined;
+    },
+
+    async listModels() {
+      const models = await fetchCatalog(false);
+      return models.map((entry) => ({
+        provider: PROVIDER,
+        id: entry.id,
+        name: entry.name,
+        ...(entry.description === undefined ? {} : { description: entry.description }),
+        inputModalities: ['text', 'image'],
+      }));
+    },
+
+    /** The model MiniMax Code itself considers current; a safe mirror default. */
+    async defaultModelId() {
+      try {
+        await fetchCatalog(false);
+      } catch (error) {
+        log?.('[minimax-code] model discovery failed: ' + (error instanceof Error ? error.message : String(error)));
+      }
+      return currentModelId ?? catalog[0]?.id ?? null;
+    },
+
+    async resolveModel(_provider, model) {
+      const models = await fetchCatalog(false);
+      const entry = models.find((candidate) => candidate.id === model) ?? models[0];
+      const id = entry?.id ?? model;
+      return {
+        provider: PROVIDER,
+        id,
+        name: entry?.name ?? id,
+        ...(entry?.description === undefined ? {} : { description: entry.description }),
+        inputModalities: ['text', 'image'],
+        ...(entry?.contextWindow === undefined ? {} : { context: { contextWindow: entry.contextWindow } }),
+        ...(entry === undefined || entry.efforts.length === 0
+          ? {}
+          : {
+            reasoning: {
+              efforts: entry.efforts.map((value) => ({ id: value, name: capitalize(value) })),
+              ...(entry.defaultEffort === undefined ? {} : { defaultEffort: entry.defaultEffort }),
+            },
+          }),
+      };
+    },
+
+    async prepareCall(provider, model, signal) {
+      const resolved = await adapter.resolveModel(provider, model, signal);
+      return {
+        model: resolved,
+        stream: (request) => adapter.stream(request),
+      };
+    },
+
+    /** Stream one MiniMax Code answer as harness chunks. */
+    async *stream(request) {
+      if (request.purpose !== undefined) {
+        yield* delegate(request);
+        return;
+      }
+      const dshSessionId = request.sessionId === undefined ? '' : String(request.sessionId);
+      if (dshSessionId.length === 0) throw adapterError('MiniMax Code needs a session-bound request.', 'NO_SESSION');
+      if (request.signal?.aborted === true) throw adapterError('Request aborted.', 'ABORTED');
+
+      const blocks = promptBlocks(request.messages);
+      if (blocks.length === 0) throw adapterError('The request carries no user text to forward.', 'EMPTY_PROMPT');
+
+      const queue = createQueue();
+      let result = null;
+      let failure = null;
+      const promptPromise = serialize(dshSessionId, async () => {
+        const cwd = await resolveCwd(dshSessionId, request, options.sessionCwd);
+        const session = await ensureSession(dshSessionId, cwd);
+        await applyControls(session.mcodeSessionId, request.model, request.reasoningEffort, session.currentModelId);
+        return acp.prompt({
+          sessionId: session.mcodeSessionId,
+          blocks,
+          signal: request.signal,
+          onUpdate: (update) => {
+            queue.push(update);
+          },
+        });
+      });
+      const settled = promptPromise.then(
+        (value) => { result = value; },
+        (error) => { failure = error; },
+      ).finally(() => { queue.close(); });
+
+      let index = -1;
+      let open = null;
+      let buffer = '';
+      try {
+        while (true) {
+          const item = await queue.next();
+          if (item.done === true) break;
+          const update = item.value;
+          const kind = update.sessionUpdate;
+          if (kind === 'agent_thought_chunk' || kind === 'agent_message_chunk') {
+            const text = String(update.content?.text ?? '');
+            if (text.length === 0) continue;
+            const type = kind === 'agent_thought_chunk' ? 'reasoning' : 'text';
+            if (open !== type) {
+              if (open !== null) yield { type: 'block-end', index, block: { type: open, text: buffer } };
+              index += 1;
+              buffer = '';
+              open = type;
+              yield { type: 'block-start', index, blockType: type };
+            }
+            buffer += text;
+            yield type === 'reasoning'
+              ? { type: 'reasoning-delta', index, text }
+              : { type: 'text-delta', index, text };
+            continue;
+          }
+          if (kind === 'tool_call' || kind === 'tool_call_update') {
+            const line = toolLine(update);
+            if (line === null) continue;
+            if (open !== 'reasoning') {
+              if (open !== null) yield { type: 'block-end', index, block: { type: open, text: buffer } };
+              index += 1;
+              buffer = '';
+              open = 'reasoning';
+              yield { type: 'block-start', index, blockType: 'reasoning' };
+            }
+            buffer += line;
+            yield { type: 'reasoning-delta', index, text: line };
+          }
+        }
+        if (open !== null) {
+          yield { type: 'block-end', index, block: { type: open, text: buffer } };
+          open = null;
+        }
+        await settled;
+        if (request.signal?.aborted === true) {
+          yield { type: 'finish', reason: { kind: 'aborted', failure: { message: 'Stopped.', code: 'ABORTED' } } };
+          return;
+        }
+        if (failure !== null) {
+          yield {
+            type: 'finish',
+            reason: {
+              kind: 'error',
+              failure: {
+                message: failure instanceof Error ? failure.message : String(failure),
+                code: typeof failure?.code === 'string' ? String(failure.code) : 'MINIMAX_CODE_ERROR',
+              },
+            },
+          };
+          return;
+        }
+        const usage = usageOf(result?.usage ?? {});
+        if (usage.inputTokens > 0 || usage.outputTokens > 0) yield { type: 'usage', usage };
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      } finally {
+        if (open !== null) {
+          // The consumer stopped early: cancel the remote turn so MiniMax Code
+          // does not keep the session busy.
+          try {
+            const mirror = findMirror(dshSessionId);
+            if (mirror?.mcodeSessionId !== undefined) acp.cancel(mirror.mcodeSessionId);
+          } catch {
+            // ignore cancellation failures during teardown
+          }
+        }
+        queue.close();
+        void settled;
+      }
+    },
+  };
+
+  async function* delegate(request) {
+    const selection = await options.defaultSelection();
+    if (selection === null || selection === undefined || selection.provider === PROVIDER) {
+      throw adapterError('No auxiliary model is available for this request.', 'NO_AUXILIARY_MODEL');
+    }
+    const rest = { ...request };
+    delete rest.reasoningEffort;
+    yield* options.delegateStream({
+      ...rest,
+      provider: selection.provider,
+      model: selection.model,
+    });
+  }
+
+  return adapter;
+}
+
+/** Render one tool notification as one reasoning line. */
+function toolLine(update) {
+  const kind = update.sessionUpdate;
+  const name = typeof update.name === 'string' && update.name.length > 0 ? update.name : 'tool';
+  const title = typeof update.title === 'string' ? update.title : '';
+  if (kind === 'tool_call') return '\n⏺ ' + name + (title.length > 0 ? ' · ' + title : '') + '\n';
+  const status = typeof update.status === 'string' ? update.status : undefined;
+  if (status === 'completed' || status === 'failed') return '  ↳ ' + status + '\n';
+  return null;
+}
+
+/**
+ * Build the ACP prompt blocks for the newest user request.
+ *
+ * The harness may append a trailing user message that only carries context
+ * notices (system reminders, agent context). MiniMax Code keeps its own
+ * context, so those wrappers are stripped and the newest message that still
+ * holds real text is forwarded.
+ */
+function promptBlocks(messages) {
+  const candidates = [];
+  for (const message of messages) {
+    if (message?.role !== 'user') continue;
+    const content = Array.isArray(message.content) ? message.content : [];
+    const parts = [];
+    for (const block of content) {
+      if (block?.type === 'text' && typeof block.text === 'string') parts.push(block.text);
+    }
+    const raw = parts.join('\n');
+    if (raw.trim().length === 0) continue;
+    candidates.push({ raw, cleaned: cleanUserText(raw) });
+  }
+  const meaningful = [...candidates].reverse().find((entry) => entry.cleaned.length > 0);
+  const chosen = meaningful ?? candidates.at(-1);
+  if (chosen === undefined) return [];
+  const text = chosen.cleaned.length > 0 ? chosen.cleaned : chosen.raw;
+  return [{ type: 'text', text }].slice(-MAX_PROMPT_BLOCKS);
+}
+
+/** Best-effort workspace directory for a request that has no mirror record. */
+async function resolveCwd(dshSessionId, request, sessionCwd) {
+  try {
+    const stored = await sessionCwd?.(dshSessionId);
+    if (typeof stored === 'string' && stored.length > 0) return stored;
+  } catch {
+    // fall through to the remaining hints
+  }
+  for (const message of request.messages ?? []) {
+    if (typeof message?.cwd === 'string') return message.cwd;
+  }
+  return process.cwd();
+}
+
+/** Text of one message list, for diagnostics and tests. */
+export function messageText(messages) {
+  return blocksText(Array.isArray(messages) ? messages : []);
+}
