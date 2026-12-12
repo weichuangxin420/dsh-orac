@@ -1,4 +1,4 @@
-# dsh-minimax-code
+# dsh-orac
 
 把 **MiniMax Code**（`mcode acp`）接入 DeepSeek Harness：MiniMax 的会话会以**原生 DSH 会话**的形式出现在对应工作区里，点开后可以继续对话，回答由 MiniMax Code 自己产生。
 
@@ -12,12 +12,15 @@
 ## 安装
 
 ```bash
+# 0. 克隆到本机（路径随意，下面用 ~/.dsh/plugins/dsh-orac）
+git clone https://github.com/weichuangxin420/dsh-orac ~/.dsh/plugins/dsh-orac
+
 # 1. 链接到 DSH profile
 cd ~/.dsh/profiles/desktop
 node -e '
 const fs=require("fs");const p="package.json";const d=JSON.parse(fs.readFileSync(p,"utf8"));
-d.dependencies["dsh-minimax-code"]="link:/path/to/dsh-minimax-code";
-if(!d.dsh.profile.bundles.includes("dsh-minimax-code"))d.dsh.profile.bundles.push("dsh-minimax-code");
+d.dependencies["dsh-orac"]="link:"+require("os").homedir()+"/.dsh/plugins/dsh-orac";
+if(!d.dsh.profile.bundles.includes("dsh-orac"))d.dsh.profile.bundles.push("dsh-orac");
 fs.writeFileSync(p,JSON.stringify(d,null,2)+"\n");'
 npx pnpm@11.28.5 install
 
@@ -48,8 +51,8 @@ npx pnpm@11.28.5 install
 
 ```yaml
 - insert:
-    - id: dsh-minimax-code
-      name: dsh-minimax-code
+    - id: dsh-orac
+      name: dsh-orac
       config:
         model: minimax/MiniMax-M3.1-Flash
         permissionMode: auto

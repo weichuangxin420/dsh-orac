@@ -1,5 +1,5 @@
 /**
- * dsh-minimax-code — run MiniMax Code as a native DSH model route.
+ * dsh-orac — run MiniMax Code as a native DSH model route.
  *
  * Host half only. On load it mirrors `mcode acp` conversations into stored DSH
  * sessions (so they appear in their workspace), and registers the
@@ -16,7 +16,7 @@ import { mirrorSessions } from './importer.js';
 import { defaultSessionRoot } from './session-store.js';
 import { PluginStore } from './store.js';
 
-export const name = 'dsh-minimax-code';
+export const name = 'dsh-orac';
 
 export const inject = ['llm', 'sessionPersistence', 'profileContext', 'tools', 'agentDefaultModel'];
 
@@ -80,7 +80,7 @@ export function apply(ctx, config = {}) {
   });
 
   const storePromise = (async () => {
-    const directory = path.join(ctx.profileContext.dir, 'dsh-minimax-code');
+    const directory = path.join(ctx.profileContext.dir, 'dsh-orac');
     return PluginStore.load(directory);
   })();
 

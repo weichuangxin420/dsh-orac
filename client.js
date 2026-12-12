@@ -11,12 +11,12 @@
  *   and conversations mirrored from `mcode`.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-minimax-code',
+  id: 'dsh-orac',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
     const { useEffect, useRef, useState } = React;
-    const ns = 'dsh-minimax-code';
+    const ns = 'dsh-orac';
     const provider = 'minimax-code';
     const fallbackModel = 'minimax/MiniMax-M3.1-Flash';
 
