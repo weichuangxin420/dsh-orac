@@ -293,3 +293,33 @@ test('listModels hydrates an asynchronously loaded store catalog and supports fo
   assert.equal(sessionsCreated, 1, 'force: true refreshes from ACP');
   assert.deepEqual(refreshed.map(m => m.id), ['minimax/MiniMax-M4', 'minimax/MiniMax-M3.1-Flash']);
 });
+
+test('forwards DSH durable ImageAttachmentRef blocks to MiniMax Code via attachments service', async () => {
+  let forwarded = null;
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const ref = { attachmentId: 'sha256:' + 'e'.repeat(64), mediaType: 'image/png', bytes: png.length, width: 100, height: 50, name: 'snap.png' };
+  const acp = fakeAcp({
+    prompt: async ({ blocks }) => { forwarded = blocks; return { stopReason: 'end_turn' }; },
+  });
+  const adapter = createAdapter({
+    acp,
+    store: fakeStore(),
+    attachments: () => ({
+      readImage: async r => {
+        assert.strictEqual(r, ref);
+        return { ref, data: new Uint8Array(png) };
+      },
+    }),
+  });
+  await collect(adapter.stream(request({
+    messages: [{
+      role: 'user',
+      source: { kind: 'user' },
+      content: [{ type: 'image', attachment: ref }, { type: 'text', text: 'describe' }],
+    }],
+  })));
+  assert.deepEqual(forwarded, [
+    { type: 'text', text: 'describe' },
+    { type: 'image', mimeType: 'image/png', data: png.toString('base64') },
+  ]);
+});

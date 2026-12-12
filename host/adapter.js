@@ -8,6 +8,7 @@
  * MiniMax Code executes its own tools inside its own process.
  */
 
+import { readFileBlock, readImageBlock } from './attachments.js';
 import { cleanUserText } from './session-store.js';
 import { blocksText, usageOf } from './turns.js';
 
@@ -347,7 +348,7 @@ export function createAdapter(options) {
       if (dshSessionId.length === 0) throw adapterError('MiniMax Code needs a session-bound request.', 'NO_SESSION');
       if (request.signal?.aborted === true) throw adapterError('Request aborted.', 'ABORTED');
 
-      const blocks = promptBlocks(request.messages);
+      const blocks = await promptBlocks(request.messages, options.attachments?.(), request.signal);
       if (blocks.length === 0) throw adapterError('The request carries no user text to forward.', 'EMPTY_PROMPT');
 
       const queue = createQueue();
@@ -535,9 +536,9 @@ function recordMiniMaxTool(activity, sessionId, turnNumber, update) {
  * context, so those wrappers are stripped and the newest message that still
  * holds real text is forwarded.
  */
-function promptBlocks(messages) {
-  const candidates = [];
-  for (const message of messages) {
+async function promptBlocks(messages, attachments, signal) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
     if (message?.role !== 'user') continue;
     // Context contributions (time sampling, injected notices) are durable user
     // events too, but they are not something the operator typed.
@@ -549,29 +550,36 @@ function promptBlocks(messages) {
     const files = [];
     for (const block of content) {
       if (block?.type === 'text' && typeof block.text === 'string') texts.push(block.text);
-      else if (block?.type === 'image' && typeof block.data === 'string' && block.data.length > 0) {
-        images.push({ type: 'image', mimeType: typeof block.mediaType === 'string' ? block.mediaType : 'image/png', data: block.data });
-      } else if (block?.type === 'file') files.push('file');
+      else if (block?.type === 'image') {
+        const resolved = await readImageBlock(attachments, block, signal);
+        if (resolved?.kind === 'image') {
+          images.push({ type: 'image', mimeType: resolved.image.mimeType, data: resolved.image.data });
+        } else if (resolved?.kind === 'text') {
+          texts.push(resolved.text);
+        }
+      } else if (block?.type === 'file') {
+        const resolved = await readFileBlock(attachments, block, signal);
+        if (resolved) texts.push(resolved);
+        else files.push('file');
+      }
     }
     const raw = texts.join('\n');
     const cleaned = cleanUserText(raw);
     // An attachment-only message is a real request too, so it counts.
     if (cleaned.length === 0 && images.length === 0) continue;
-    candidates.push({ cleaned, raw, images, files });
+    const blocks = [];
+    const text = cleaned.length > 0 ? cleaned : raw;
+    if (text.length > 0) blocks.push({ type: 'text', text });
+    if (files.length > 0) {
+      blocks.push({ type: 'text', text: `(${files.length} file attachment(s) are not forwarded to MiniMax Code.)` });
+    }
+    // Keep the prompt first and only spend the remaining slots on images: a
+    // question with many screenshots must not lose its text.
+    const room = Math.max(0, MAX_PROMPT_BLOCKS - blocks.length);
+    blocks.push(...images.slice(-room));
+    return blocks;
   }
-  const meaningful = [...candidates].reverse().find((entry) => entry.cleaned.length > 0 || entry.images.length > 0);
-  if (meaningful === undefined) return [];
-  const blocks = [];
-  const text = meaningful.cleaned.length > 0 ? meaningful.cleaned : meaningful.raw;
-  if (text.length > 0) blocks.push({ type: 'text', text });
-  if (meaningful.files.length > 0) {
-    blocks.push({ type: 'text', text: `(${meaningful.files.length} file attachment(s) are not forwarded to MiniMax Code.)` });
-  }
-  // Keep the prompt first and only spend the remaining slots on images: a
-  // question with many screenshots must not lose its text.
-  const room = Math.max(0, MAX_PROMPT_BLOCKS - blocks.length);
-  blocks.push(...meaningful.images.slice(-room));
-  return blocks;
+  return [];
 }
 
 /** Best-effort workspace directory for a request that has no mirror record. */

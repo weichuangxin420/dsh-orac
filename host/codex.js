@@ -49,7 +49,10 @@ export function codexAdapter(ctx, lifetime, extra = {}) {
         ...(reasoningEffort ? { effort: reasoningEffort } : {}),
         signal,
         text,
-        images: images.map(image => ({ dataUrl: 'data:' + image.mimeType + ';base64,' + image.data })),
+        images: images.map(image => ({
+          dataUrl: 'data:' + image.mimeType + ';base64,' + image.data,
+          ...(image.name ? { name: image.name } : {}),
+        })),
       }, hooks);
     },
   }, extra);

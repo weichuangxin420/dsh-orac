@@ -240,6 +240,7 @@ export function apply(ctx, config = {}) {
       }
     },
     onCatalogChange: () => { try { ctx.emit?.('llm/adapters-updated'); } catch { /* ignore */ } },
+    attachments: () => ctx.get?.('attachments'),
     delegateStream: (options) => ctx.llm.stream(options),
   });
 

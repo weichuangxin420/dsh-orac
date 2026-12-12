@@ -254,3 +254,36 @@ test('registerCodex forwards catalog updates to llm/adapters-updated and cleans 
   effects.forEach(fn => fn?.());
   assert.equal(unsubscribed, true);
 });
+
+test('forwards DSH durable ImageAttachmentRef screenshots as base64 data URLs to VPS Codex', async () => {
+  const sent = [];
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const f = fixture(async (input, { emit }) => {
+    sent.push(input);
+    emit({ type: 'text', id: 'm1', text: 'Saw screenshot.', complete: true });
+  });
+  const ref = { attachmentId: 'sha256:' + 'f'.repeat(64), mediaType: 'image/png', bytes: png.length, width: 640, height: 320, name: 'status.png' };
+  f.services.attachments = {
+    readImageRequest: async r => {
+      assert.strictEqual(r, ref);
+      return { data: new Uint8Array(png), mediaType: 'image/png', width: 640, height: 320 };
+    },
+  };
+  const msg = {
+    role: 'user',
+    source: { kind: 'user' },
+    content: [
+      { type: 'image', attachment: ref },
+      { type: 'text', text: 'check this screenshot' },
+    ],
+  };
+  const chunks = await Array.fromAsync(f.ctx.adapter.stream({
+    sessionId: 's1', model: 'codex', messages: [msg],
+  }));
+  assert.equal(chunks.at(-1).reason.kind, 'stop');
+  assert.equal(sent[0].text, 'check this screenshot');
+  assert.deepEqual(sent[0].images, [{
+    dataUrl: 'data:image/png;base64,' + png.toString('base64'),
+    name: 'status.png',
+  }]);
+});

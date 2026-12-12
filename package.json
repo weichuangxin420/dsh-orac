@@ -51,6 +51,6 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check host/index.js && node --check host/acp.js && node --check host/adapter.js && node --check host/route.js && node --check host/codex.js && node --check host/antigravity.js && node --check host/claude-code.js && node --check host/codex-cli.js && node --check host/custom-acp.js && node --check host/diff.js && node --check host/activity.js && node --check host/importer.js && node --check host/turns.js && node --check host/store.js && node --check host/watch.js && node --check client.js"
+    "check": "node --check host/index.js && node --check host/acp.js && node --check host/adapter.js && node --check host/attachments.js && node --check host/route.js && node --check host/codex.js && node --check host/antigravity.js && node --check host/claude-code.js && node --check host/codex-cli.js && node --check host/custom-acp.js && node --check host/diff.js && node --check host/activity.js && node --check host/importer.js && node --check host/turns.js && node --check host/store.js && node --check host/watch.js && node --check client.js"
   }
 }

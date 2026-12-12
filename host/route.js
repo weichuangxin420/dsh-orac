@@ -1,4 +1,5 @@
 import { createQueue, PROVIDER as MINIMAX } from './adapter.js';
+import { readFileBlock, readImageBlock } from './attachments.js';
 import { unifiedDiff } from './diff.js';
 import { cleanUserText } from './session-store.js';
 
@@ -7,47 +8,23 @@ export const ANTIGRAVITY = 'antigravity-cli';
 export const CLAUDE_CODE = 'claude-code-cli';
 export const CODEX_CLI = 'codex-cli';
 
-const MAX_INLINE_FILE_BYTES = 128 * 1024;
-
-async function readAttachmentBlock(ctx, block) {
-  const att = block.attachment;
-  const name = typeof att?.name === 'string' && att.name.trim()
-    ? att.name.trim()
-    : (typeof block.path === 'string' && block.path.trim() ? block.path.trim() : '');
-  if (!name) return null;
-
-  const attachments = ctx.get?.('attachments');
-  if (attachments && att?.attachmentId && typeof att.bytes === 'number' && att.bytes <= MAX_INLINE_FILE_BYTES) {
-    try {
-      const reader = attachments.readFile ?? attachments.getFile ?? attachments.read;
-      if (typeof reader === 'function') {
-        const raw = await reader.call(attachments, att.attachmentId);
-        const buf = raw instanceof Uint8Array ? Buffer.from(raw) : (raw?.data instanceof Uint8Array ? Buffer.from(raw.data) : null);
-        if (buf && !buf.includes(0)) {
-          return `[附件: ${name}]\n\`\`\`\n${buf.toString('utf8')}\n\`\`\``;
-        }
-      }
-    } catch {
-      // Fall back to metadata reference below.
-    }
-  }
-  const size = typeof att?.bytes === 'number' ? ` (${att.bytes} bytes)` : '';
-  return `[附件文件: ${name}${size}]`;
-}
-
-async function promptOf(ctx, messages, name) {
+async function promptOf(ctx, messages, name, signal) {
   // Do not replay DSH history or a synthetic context contribution into the live thread.
   const pending = messages.slice(messages.findLastIndex(message => message.role === 'assistant') + 1);
   const user = pending.findLast(message => message.role === 'user'
     && (!message.source?.kind || message.source.kind === 'user'));
+  const attachments = ctx.get?.('attachments');
   const images = [];
   const texts = [];
   for (const block of user?.content ?? []) {
     if (block.type === 'text') texts.push(block.text);
-    else if (block.type === 'image' && block.data) {
-      images.push({ type: 'image', mimeType: block.mediaType || 'image/png', data: block.data });
+    else if (block.type === 'image') {
+      const resolved = await readImageBlock(attachments, block, signal);
+      if (resolved?.kind === 'image') images.push(resolved.image);
+      else if (resolved?.kind === 'text') texts.push(resolved.text);
+      else throw new Error(name + ' 当前支持文字和图片，请直接引用工作区中的文件路径。');
     } else if (block.type === 'file') {
-      const resolved = await readAttachmentBlock(ctx, block);
+      const resolved = await readFileBlock(attachments, block, signal);
       if (resolved) texts.push(resolved);
       else throw new Error(name + ' 当前支持文字和图片，请直接引用工作区中的文件路径。');
     } else throw new Error(name + ' 当前支持文字和图片，请直接引用工作区中的文件路径。');
@@ -136,9 +113,9 @@ const toolStates = {
 async function* streamTurn(ctx, request, lifetime, route, extra = {}) {
   const agent = ctx.agents.get(request.sessionId);
   if (!agent) throw new Error('请先在 ORAC 工作区中新建 ' + route.name + ' 会话。');
-  const prompt = await promptOf(ctx, request.messages, route.name);
   const cancel = new AbortController();
   const signal = AbortSignal.any([cancel.signal, lifetime, request.signal].filter(Boolean));
+  const prompt = await promptOf(ctx, request.messages, route.name, signal);
   const queue = createQueue();
   const activity = extra.activity;
   const turnNumber = Math.max(1, (agent.session.snapshotEvents?.() ?? []).filter(e => e.type === 'turn/start').length);
