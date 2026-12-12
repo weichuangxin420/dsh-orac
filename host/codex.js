@@ -1,0 +1,93 @@
+import { CODEX, createAgentAdapter, registerPicker } from './route.js';
+
+export { CODEX };
+const defaultModel = { provider: CODEX, id: 'codex', name: 'VPS Codex', inputModalities: ['text', 'image'] };
+
+function describeCodexModel(entry) {
+  const efforts = Array.isArray(entry.efforts)
+    ? entry.efforts.map(e => ({ id: e.id ?? e, name: e.label ?? e.name ?? String(e.id ?? e) }))
+    : [];
+  return {
+    provider: CODEX,
+    id: entry.id,
+    name: entry.displayName || entry.name || entry.id,
+    ...(entry.description ? { description: entry.description } : {}),
+    inputModalities: ['text', 'image'],
+    ...(efforts.length ? {
+      reasoning: {
+        efforts,
+        ...(entry.defaultEffort ? { defaultEffort: entry.defaultEffort } : {}),
+      },
+    } : {}),
+  };
+}
+
+export function codexAdapter(ctx, lifetime, extra = {}) {
+  const discovered = alias => {
+    const raw = typeof ctx.codexBridgeSessions.models === 'function' ? ctx.codexBridgeSessions.models(alias) : [];
+    return Array.isArray(raw) ? raw.filter(m => m && typeof m.id === 'string' && !m.hidden) : [];
+  };
+
+  return createAgentAdapter(ctx, lifetime, {
+    provider: CODEX, name: 'VPS Codex', errorCode: 'CODEX_BRIDGE_ERROR',
+    async listModels() {
+      if (!ctx.codexBridgeSessions.profiles().length) return [];
+      const extras = discovered().map(describeCodexModel);
+      return extras.length ? extras : [defaultModel];
+    },
+    async resolveModel(_provider, id) {
+      if (id === defaultModel.id) return defaultModel;
+      const found = discovered().find(m => m.id === id);
+      if (found) return describeCodexModel(found);
+      throw new Error('未知的 VPS Codex 路由。');
+    },
+    run({ sessionId, workspace, model, reasoningEffort, signal, text, images }, hooks) {
+      return ctx.codexBridgeSessions.run({
+        sessionId,
+        workspace,
+        ...(model && model !== defaultModel.id ? { model } : {}),
+        ...(reasoningEffort ? { effort: reasoningEffort } : {}),
+        signal,
+        text,
+        images: images.map(image => ({ dataUrl: 'data:' + image.mimeType + ';base64,' + image.data })),
+      }, hooks);
+    },
+  }, extra);
+}
+
+export function registerCodex(ctx, extra = {}) {
+  const lifetime = new AbortController();
+  ctx.effect(() => () => lifetime.abort());
+  if (typeof ctx.codexBridgeSessions.onCatalogChange === 'function') {
+    ctx.effect(() => ctx.codexBridgeSessions.onCatalogChange(() => {
+      try { ctx.emit?.('llm/adapters-updated'); } catch { /* ignore */ }
+    }));
+  }
+  ctx.llm.registerAdapter([CODEX], codexAdapter(ctx, lifetime.signal, extra));
+  registerPicker(ctx, {
+    path: 'codex', provider: CODEX, name: 'VPS Codex',
+    describe: () => ({ profiles: ctx.codexBridgeSessions.profiles() }),
+    model({ profileId }) {
+      if (!profileId || typeof profileId !== 'string') throw new Error('请先选择 VPS Codex 主机。');
+      const profiles = ctx.codexBridgeSessions.profiles();
+      const profile = Array.isArray(profiles) ? profiles.find(p => p.id === profileId) : undefined;
+      const readCatalog = alias => {
+        const raw = typeof ctx.codexBridgeSessions.models === 'function' ? ctx.codexBridgeSessions.models(alias) : [];
+        return Array.isArray(raw) ? raw.filter(m => m && typeof m.id === 'string' && !m.hidden) : [];
+      };
+      const hostCatalog = profile?.alias ? readCatalog(profile.alias) : [];
+      const catalog = hostCatalog.length ? hostCatalog : readCatalog();
+      const preferred = (profile?.model && catalog.find(m => m.id === profile.model))
+        || catalog.find(m => m.id === 'gpt-6.3-astra')
+        || catalog.find(m => m.isDefault)
+        || catalog[0];
+      if (!preferred) return defaultModel.id;
+      const described = describeCodexModel(preferred);
+      const effortList = described.reasoning?.efforts ?? [];
+      const effort = (profile?.effort && effortList.some(e => e.id === profile.effort) ? profile.effort : undefined)
+        ?? described.reasoning?.defaultEffort;
+      return { model: preferred.id, ...(effort ? { reasoningEffort: effort } : {}) };
+    },
+    prepare: options => ctx.codexBridgeSessions.bind(options),
+  });
+}

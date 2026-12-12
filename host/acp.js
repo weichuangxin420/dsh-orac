@@ -1,13 +1,14 @@
 /**
  * Minimal Agent Client Protocol (ACP v1) client over stdio.
  *
- * Talks newline-delimited JSON-RPC 2.0 to `mcode acp`. Only the surface this
+ * Talks newline-delimited JSON-RPC 2.0 to `mcode acp` or `agy acp`. Only the surface this
  * plugin needs is implemented: session create/load/resume/list/close, prompt
  * with streamed `session/update` notifications, cancellation, and the
  * select-style configuration options (model, thinking effort, permission mode).
  */
 
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 
 const MAX_LINE_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -23,7 +24,7 @@ export class AcpError extends Error {
   }
 }
 
-/** One live `mcode acp` child process with request/notification routing. */
+/** One live ACP child process with request/notification routing. */
 export class AcpClient {
   #options;
   #child = null;
@@ -33,11 +34,13 @@ export class AcpClient {
   #pending = new Map();
   #sinks = new Map();
   #initializeResult = null;
-  #stopping = false;
+  #initializing = null;
+  #name;
 
   /**
    * @param {object} options
    * @param {string} options.command executable name or absolute path
+   * @param {string} [options.name] name used in diagnostics
    * @param {string[]} [options.arguments]
    * @param {string} [options.cwd]
    * @param {Record<string, string>} [options.env] extra environment entries
@@ -47,6 +50,7 @@ export class AcpClient {
    */
   constructor(options) {
     this.#options = options;
+    this.#name = options.name ?? 'mcode';
   }
 
   get running() {
@@ -70,42 +74,53 @@ export class AcpClient {
   start() {
     if (this.running) return;
     this.#generation += 1;
-    this.#stopping = false;
     this.#buffer = '';
+    const env = { ...process.env, ...this.#options.env };
+    if (typeof this.#options.command === 'string' && path.isAbsolute(this.#options.command)) {
+      const binDir = path.dirname(this.#options.command);
+      const currentPath = env.PATH ?? '';
+      const segments = currentPath.split(path.delimiter).filter(Boolean);
+      if (!segments.includes(binDir)) {
+        env.PATH = currentPath ? binDir + path.delimiter + currentPath : binDir;
+      }
+    }
     const child = spawn(this.#options.command, this.#options.arguments ?? ['acp'], {
       cwd: this.#options.cwd ?? undefined,
-      env: { ...process.env, ...this.#options.env },
+      env,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     this.#child = child;
     child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => this.#onData(chunk));
+    child.stdout.on('data', (chunk) => { if (this.#child === child) this.#onData(chunk); });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk) => {
-      this.#options.log?.('[mcode stderr] ' + String(chunk).slice(0, 4000));
+      this.#options.log?.('[' + this.#name + ' stderr] ' + String(chunk).slice(0, 4000));
     });
-    child.on('exit', (code, signal) => {
-      const wasStopping = this.#stopping;
+    // Failed spawns may never emit "exit". A delayed event from a retired
+    // process must not reject requests belonging to its replacement.
+    const fail = error => {
+      if (this.#child !== child) return;
       this.#child = null;
       this.#initializeResult = null;
-      const error = new AcpError('mcode acp exited (' + String(code ?? signal) + ')', 'ACP_EXITED');
+      this.#initializing = null;
       for (const entry of this.#pending.values()) entry.reject(error);
       this.#pending.clear();
       this.#sinks.clear();
-      if (!wasStopping) this.#options.onExit?.(error);
-    });
-    child.on('error', (error) => {
-      this.#options.log?.('[mcode spawn] ' + error.message);
+      if (child.pid && child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
       this.#options.onExit?.(error);
-    });
+    };
+    child.on('error', fail);
+    child.stdin.on('error', fail);
+    child.on('close', (code, signal) => fail(new AcpError(
+      this.#name + ' acp exited (' + String(code ?? signal) + ')', 'ACP_EXITED')));
   }
 
   /** Terminate the child process and reject every in-flight request. */
   stop() {
-    this.#stopping = true;
     const child = this.#child;
     this.#child = null;
     this.#initializeResult = null;
+    this.#initializing = null;
     if (child !== null && child.exitCode === null) {
       try {
         child.stdin.end();
@@ -117,7 +132,7 @@ export class AcpClient {
         if (child.exitCode === null) child.kill('SIGKILL');
       }, 2_000).unref?.();
     }
-    const error = new AcpError('mcode acp stopped', 'ACP_STOPPED');
+    const error = new AcpError(this.#name + ' acp stopped', 'ACP_STOPPED');
     for (const entry of this.#pending.values()) entry.reject(error);
     this.#pending.clear();
     this.#sinks.clear();
@@ -129,16 +144,23 @@ export class AcpClient {
    */
   async initialize() {
     if (this.#initializeResult !== null) return this.#initializeResult;
+    if (this.#initializing) return this.#initializing;
     this.start();
-    const result = await this.request('initialize', {
+    const child = this.#child;
+    this.#initializing = this.request('initialize', {
       protocolVersion: 1,
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
       },
     });
-    this.#initializeResult = result;
-    return result;
+    try {
+      const result = await this.#initializing;
+      if (child === this.#child) this.#initializeResult = result;
+      return result;
+    } finally {
+      if (child === this.#child) this.#initializing = null;
+    }
   }
 
   /**
@@ -148,7 +170,7 @@ export class AcpClient {
    * @param {{ timeoutMs?: number }} [options] `timeoutMs: 0` disables the deadline
    */
   async request(method, params, options = {}) {
-    if (!this.running) throw new AcpError('mcode acp is not running', 'ACP_NOT_RUNNING');
+    if (!this.running) throw new AcpError(this.#name + ' acp is not running', 'ACP_NOT_RUNNING');
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const id = this.#nextId++;
     const promise = new Promise((resolve, reject) => {
@@ -163,7 +185,15 @@ export class AcpClient {
         reject: (error) => { if (timer !== null) clearTimeout(timer); reject(error); },
       });
     });
-    this.#write({ jsonrpc: '2.0', id, method, params });
+    try {
+      this.#write({ jsonrpc: '2.0', id, method, params });
+    } catch (error) {
+      const entry = this.#pending.get(id);
+      if (entry !== undefined) {
+        this.#pending.delete(id);
+        entry.reject(error);
+      }
+    }
     return promise;
   }
 
@@ -260,6 +290,7 @@ export class AcpClient {
    * @returns {Promise<any>} the prompt result (stopReason, usage, `_meta`)
    */
   async prompt(params) {
+    params.signal?.throwIfAborted();
     const sink = (update) => params.onUpdate?.(update);
     this.#sinks.set(params.sessionId, [...(this.#sinks.get(params.sessionId) ?? []), sink]);
     const abort = () => {
@@ -295,7 +326,7 @@ export class AcpClient {
     this.#buffer += chunk;
     if (this.#buffer.length > MAX_BUFFER_BYTES) {
       this.#buffer = '';
-      this.#options.log?.('[mcode] dropped oversized stdout buffer');
+      this.#options.log?.('[' + this.#name + '] dropped oversized stdout buffer');
       return;
     }
     let index = this.#buffer.indexOf('\n');
@@ -309,14 +340,14 @@ export class AcpClient {
 
   #onLine(line) {
     if (line.length > MAX_LINE_BYTES) {
-      this.#options.log?.('[mcode] dropped oversized JSON-RPC line');
+      this.#options.log?.('[' + this.#name + '] dropped oversized JSON-RPC line');
       return;
     }
     let message;
     try {
       message = JSON.parse(line);
     } catch {
-      this.#options.log?.('[mcode] non-JSON stdout line: ' + line.slice(0, 300));
+      this.#options.log?.('[' + this.#name + '] non-JSON stdout line: ' + line.slice(0, 300));
       return;
     }
     if (message === null || typeof message !== 'object') return;
@@ -351,20 +382,23 @@ export class AcpClient {
       try {
         sink(update);
       } catch (error) {
-        this.#options.log?.('[mcode] update sink failed: ' + (error instanceof Error ? error.message : String(error)));
+        this.#options.log?.('[' + this.#name + '] update sink failed: ' + (error instanceof Error ? error.message : String(error)));
       }
     }
   }
 
   async #answerRequest(message) {
+    const child = this.#child;
     try {
       const result = await this.#options.onRequest?.(message.method, message.params);
+      if (child !== this.#child) return;
       this.#write({
         jsonrpc: '2.0',
         id: message.id,
         result: result ?? { outcome: { outcome: 'cancelled' } },
       });
     } catch (error) {
+      if (child !== this.#child) return;
       this.#write({
         jsonrpc: '2.0',
         id: message.id,

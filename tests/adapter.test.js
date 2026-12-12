@@ -269,3 +269,27 @@ test('friendlyFailure adds guidance for an exhausted MiniMax balance', () => {
   assert.match(text, /M3\.1-Flash/);
   assert.equal(friendlyFailure('boom'), 'boom');
 });
+
+test('listModels hydrates an asynchronously loaded store catalog and supports forced refresh', async () => {
+  let sessionsCreated = 0;
+  const acp = fakeAcp();
+  const origNew = acp.newSession;
+  acp.newSession = async (params) => { sessionsCreated += 1; return origNew(params); };
+  const store = fakeStore();
+  const adapter = createAdapter({ acp, store });
+
+  // Simulate PluginStore finishing its async load after createAdapter().
+  store.catalog = {
+    models: [{ id: 'minimax/MiniMax-M4', name: 'M4', efforts: [] }],
+    currentModelId: 'minimax/MiniMax-M4',
+    fetchedAt: Date.now(),
+  };
+
+  const cached = await adapter.listModels(PROVIDER);
+  assert.deepEqual(cached.map(m => m.id), ['minimax/MiniMax-M4']);
+  assert.equal(sessionsCreated, 0, 'fresh persisted catalog avoids spawning a temp ACP session');
+
+  const refreshed = await adapter.listModels(PROVIDER, { force: true });
+  assert.equal(sessionsCreated, 1, 'force: true refreshes from ACP');
+  assert.deepEqual(refreshed.map(m => m.id), ['minimax/MiniMax-M4', 'minimax/MiniMax-M3.1-Flash']);
+});

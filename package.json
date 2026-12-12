@@ -3,11 +3,22 @@
   "version": "0.3.1",
   "type": "module",
   "license": "MIT",
-  "description": "Run MiniMax Code (mcode acp) as a native DSH model route and mirror its conversations into DSH workspaces.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/weichuangxin420/dsh-orac.git"
+  },
+  "homepage": "https://github.com/weichuangxin420/dsh-orac#readme",
+  "bugs": {
+    "url": "https://github.com/weichuangxin420/dsh-orac/issues"
+  },
+  "description": "Run MiniMax Code, VPS Codex, Antigravity CLI, Claude Code CLI, Codex CLI and custom ACP agents in native DSH workspace sessions.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
     "minimax",
+    "codex",
+    "claude-code",
+    "antigravity",
     "acp"
   ],
   "engines": {
@@ -22,7 +33,8 @@
     "host",
     "client.js",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "dsh": {
     "bundle": {
@@ -39,6 +51,6 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check host/index.js && node --check host/acp.js && node --check host/adapter.js && node --check host/importer.js && node --check host/turns.js && node --check host/store.js && node --check host/watch.js && node --check client.js"
+    "check": "node --check host/index.js && node --check host/acp.js && node --check host/adapter.js && node --check host/route.js && node --check host/codex.js && node --check host/antigravity.js && node --check host/claude-code.js && node --check host/codex-cli.js && node --check host/custom-acp.js && node --check host/diff.js && node --check host/activity.js && node --check host/importer.js && node --check host/turns.js && node --check host/store.js && node --check host/watch.js && node --check client.js"
   }
 }

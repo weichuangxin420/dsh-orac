@@ -162,7 +162,7 @@ function truncate(text, limit) {
  * to a sidebar-sized string.
  * @param {ReturnType<typeof emptyTurn>[]} turns
  */
-export function titleFor(turns) {
+export function titleFor(turns, fallback = 'MiniMax Code 会话') {
   for (const turn of turns) {
     const line = turn.userText.split('\n').map((part) => part.trim()).find((part) => part.length > 0);
     if (line !== undefined) {
@@ -170,7 +170,7 @@ export function titleFor(turns) {
       return cleaned.length > 60 ? cleaned.slice(0, 59) + '…' : cleaned;
     }
   }
-  return 'MiniMax Code 会话';
+  return fallback;
 }
 
 /**
@@ -191,6 +191,7 @@ export function renderTurns(options) {
   let time = options.startTime ?? Date.now();
   let turnNumber = options.startTurn ?? 1;
   const modelId = options.modelId;
+  const provider = options.provider ?? 'minimax-code';
 
   const add = (event) => {
     const record = { ...event, seq, time };
@@ -257,7 +258,7 @@ export function renderTurns(options) {
             id: randomUUID(),
             role: 'assistant',
             content,
-            source: { kind: 'model', provider: 'minimax-code', model: modelId },
+            source: { kind: 'model', provider, model: modelId },
           },
           stream: [],
           ...(turn.usage === null || turn.usage === undefined ? {} : { usage: usageOf(turn.usage) }),

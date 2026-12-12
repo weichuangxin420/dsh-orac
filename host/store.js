@@ -4,7 +4,8 @@
  * catalog snapshot used for model discovery.
  */
 
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const VERSION = 1;
@@ -24,6 +25,7 @@ export class PluginStore {
   #file;
   #state;
   #writing = null;
+  #pending = null;
 
   constructor(file, state) {
     this.#file = file;
@@ -81,22 +83,32 @@ export class PluginStore {
     void this.save();
   }
 
-  /** Flush the current state to disk, coalescing concurrent writes. */
+  /** Flush the current state to disk, coalescing concurrent writes without losing later updates. */
   save() {
-    if (this.#writing !== null) return this.#writing;
+    if (this.#writing !== null) {
+      if (this.#pending === null) {
+        this.#pending = this.#writing.then(() => {
+          this.#pending = null;
+          return this.save();
+        });
+      }
+      return this.#pending;
+    }
     const payload = JSON.stringify(this.#state, null, 2);
-    this.#writing = (async () => {
+    const run = (async () => {
+      const temporary = this.#file + '.' + randomUUID() + '.tmp';
       try {
         await mkdir(path.dirname(this.#file), { recursive: true, mode: 0o700 });
-        const temporary = this.#file + '.tmp';
-        await writeFile(temporary, payload, { mode: 0o600 });
+        await writeFile(temporary, payload, { mode: 0o600, flag: 'wx' });
         await rename(temporary, this.#file);
       } catch {
         // A state file that cannot be written must not break conversations.
       } finally {
-        this.#writing = null;
+        await rm(temporary, { force: true }).catch(() => {});
+        if (this.#writing === run) this.#writing = null;
       }
     })();
-    return this.#writing;
+    this.#writing = run;
+    return run;
   }
 }

@@ -1,0 +1,342 @@
+import { createQueue, PROVIDER as MINIMAX } from './adapter.js';
+import { unifiedDiff } from './diff.js';
+import { cleanUserText } from './session-store.js';
+
+export const CODEX = 'codex-bridge';
+export const ANTIGRAVITY = 'antigravity-cli';
+export const CLAUDE_CODE = 'claude-code-cli';
+export const CODEX_CLI = 'codex-cli';
+
+const MAX_INLINE_FILE_BYTES = 128 * 1024;
+
+async function readAttachmentBlock(ctx, block) {
+  const att = block.attachment;
+  const name = typeof att?.name === 'string' && att.name.trim()
+    ? att.name.trim()
+    : (typeof block.path === 'string' && block.path.trim() ? block.path.trim() : '');
+  if (!name) return null;
+
+  const attachments = ctx.get?.('attachments');
+  if (attachments && att?.attachmentId && typeof att.bytes === 'number' && att.bytes <= MAX_INLINE_FILE_BYTES) {
+    try {
+      const reader = attachments.readFile ?? attachments.getFile ?? attachments.read;
+      if (typeof reader === 'function') {
+        const raw = await reader.call(attachments, att.attachmentId);
+        const buf = raw instanceof Uint8Array ? Buffer.from(raw) : (raw?.data instanceof Uint8Array ? Buffer.from(raw.data) : null);
+        if (buf && !buf.includes(0)) {
+          return `[附件: ${name}]\n\`\`\`\n${buf.toString('utf8')}\n\`\`\``;
+        }
+      }
+    } catch {
+      // Fall back to metadata reference below.
+    }
+  }
+  const size = typeof att?.bytes === 'number' ? ` (${att.bytes} bytes)` : '';
+  return `[附件文件: ${name}${size}]`;
+}
+
+async function promptOf(ctx, messages, name) {
+  // Do not replay DSH history or a synthetic context contribution into the live thread.
+  const pending = messages.slice(messages.findLastIndex(message => message.role === 'assistant') + 1);
+  const user = pending.findLast(message => message.role === 'user'
+    && (!message.source?.kind || message.source.kind === 'user'));
+  const images = [];
+  const texts = [];
+  for (const block of user?.content ?? []) {
+    if (block.type === 'text') texts.push(block.text);
+    else if (block.type === 'image' && block.data) {
+      images.push({ type: 'image', mimeType: block.mediaType || 'image/png', data: block.data });
+    } else if (block.type === 'file') {
+      const resolved = await readAttachmentBlock(ctx, block);
+      if (resolved) texts.push(resolved);
+      else throw new Error(name + ' 当前支持文字和图片，请直接引用工作区中的文件路径。');
+    } else throw new Error(name + ' 当前支持文字和图片，请直接引用工作区中的文件路径。');
+  }
+  const text = cleanUserText(texts.join('\n'));
+  if (!text && !images.length) throw new Error('没有可发送给 ' + name + ' 的内容。');
+  return { text, images };
+}
+
+function buildApprovalDiff(item) {
+  if (!item?.change) return null;
+  if (typeof item.change.text === 'string') return item.change;
+  return unifiedDiff(item.change.before, item.change.after, { path: item.path });
+}
+
+function interactions(ctx, agent, name, activity) {
+  return {
+    async approve(item, signal) {
+      const approval = ctx.get('approval');
+      if (!approval || signal.aborted) return false;
+      const diff = buildApprovalDiff(item);
+      const diffText = diff?.text;
+      const workdir = item.workdir || agent.session.header.cwd;
+      const reason = [
+        name + ' · ' + item.name,
+        workdir,
+        item.command,
+        [item.changeAction, item.path].filter(Boolean).join(' '),
+        diffText?.length > 4000 ? diffText.slice(0, 4000) + '\n…（仅显示前 4000 个字符）' : diffText,
+      ].filter(Boolean).join('\n');
+      const clear = activity?.setApproval(agent.session.id ?? item.sessionId, item.id, {
+        agent: name,
+        name: item.name,
+        workdir,
+        command: item.command,
+        path: item.path,
+        changeAction: item.changeAction,
+        diff: diff ? { path: diff.path, text: diff.text, added: diff.added, removed: diff.removed, truncated: Boolean(diff.truncated) } : null,
+      });
+      try {
+        const outcome = await approval.request({
+          agent, signal, callId: item.id, toolName: item.name, reason,
+        });
+        return !signal.aborted && outcome === 'allowed-once';
+      } finally {
+        clear?.();
+      }
+    },
+    async ask(input, signal) {
+      const service = ctx.get('userQuestions');
+      if (!service || signal.aborted || input.type !== 'toolInput'
+        || input.questions.some(question => question.isSecret)) return {};
+      const questions = input.questions.map(({ id, header, question, options }) =>
+        ({ id, header, question, ...(options.length ? { options } : {}) }));
+      const result = await service.ask({ agent, signal, questions });
+      return Object.fromEntries(result.answers.map(answer => [
+        answer.id, [...answer.selected, ...(answer.custom ? [answer.custom] : [])],
+      ]));
+    },
+  };
+}
+
+function maybeApplyTitle(agent, title) {
+  if (typeof title !== 'string' || !title.trim()) return;
+  if (typeof agent.session?.append !== 'function' || typeof agent.session?.snapshotEvents !== 'function') return;
+  try {
+    const events = agent.session.snapshotEvents();
+    if (events.some(event => event.type === 'session/title')) return;
+    const firstUser = events.find(event => event.type === 'user/message');
+    if (typeof firstUser?.seq !== 'number') return;
+    agent.session.append('session/title', {
+      title: title.trim().slice(0, 80),
+      messageSeqs: [firstUser.seq],
+      source: { kind: 'fallback' },
+    });
+  } catch {
+    // Title adoption is best-effort and must never fail a turn.
+  }
+}
+
+const toolStates = {
+  approval: '等待确认', running: '运行中', completed: '已完成',
+  declined: '已拒绝', failed: '失败', stopped: '已停止',
+};
+
+async function* streamTurn(ctx, request, lifetime, route, extra = {}) {
+  const agent = ctx.agents.get(request.sessionId);
+  if (!agent) throw new Error('请先在 ORAC 工作区中新建 ' + route.name + ' 会话。');
+  const prompt = await promptOf(ctx, request.messages, route.name);
+  const cancel = new AbortController();
+  const signal = AbortSignal.any([cancel.signal, lifetime, request.signal].filter(Boolean));
+  const queue = createQueue();
+  const activity = extra.activity;
+  const turnNumber = Math.max(1, (agent.session.snapshotEvents?.() ?? []).filter(e => e.type === 'turn/start').length);
+  activity?.startTurn(request.sessionId, turnNumber, route.provider);
+
+  let failure;
+  signal.throwIfAborted();
+  const done = route.run({
+    sessionId: request.sessionId,
+    workspace: agent.session.header.cwd,
+    model: request.model,
+    reasoningEffort: request.reasoningEffort,
+    signal,
+    ...prompt,
+  }, {
+    emit: event => queue.push(event),
+    ...interactions(ctx, agent, route.name, activity),
+  })
+    .catch(error => { failure = error; }).finally(() => queue.close());
+
+  // Tool progress in the LLM stream is display-only. Emitting DSH tool-call blocks
+  // would execute the same operation again after the external agent has already performed it.
+  // Rich tool cards and diff previews are served separately through ORAC's activity store.
+  let index = -1;
+  let block;
+  let messageId;
+  let usage;
+  const received = new Map();
+  const end = () => ({ type: 'block-end', index, block });
+  try {
+    for (;;) {
+      const next = await queue.next();
+      if (next.done) break;
+      const event = next.value;
+      if (event.type === 'usage') {
+        const cacheRead = event.usage.cacheReadTokens ?? event.usage.cachedInputTokens;
+        usage = {
+          inputTokens: event.usage.inputTokens,
+          outputTokens: event.usage.outputTokens,
+          ...(event.usage.totalTokens ? { totalTokens: event.usage.totalTokens } : {}),
+          ...(cacheRead ? { cacheReadTokens: cacheRead } : {}),
+        };
+        continue;
+      }
+      if (event.type === 'title') {
+        maybeApplyTitle(agent, event.title);
+        continue;
+      }
+      let delta = event.text;
+      const type = event.type === 'text' ? 'text' : 'reasoning';
+      if (event.type === 'tool') {
+        activity?.recordTool(request.sessionId, turnNumber, route.provider, event);
+        if (event.statusChanged === false) continue;
+        const state = toolStates[event.status];
+        if (!state) continue;
+        delta = '\n' + event.name + ' · ' + state + '\n';
+      } else if (event.type === 'text') {
+        // A completed item repeats the full answer. Its deltas may be split
+        // across several blocks by concurrent progress notifications.
+        const prior = received.get(event.id) ?? '';
+        if (event.complete) {
+          if (!event.text.startsWith(prior)) {
+            if (messageId === event.id && block?.text === prior) block.text = event.text;
+            continue;
+          }
+          delta = event.text.slice(prior.length);
+        }
+        if (!delta) continue;
+        received.set(event.id, prior + delta);
+      } else if (!delta) continue;
+      if (block?.type !== type || (type === 'text' && messageId !== event.id)) {
+        if (block) yield end();
+        messageId = event.id;
+        block = { type, text: '' };
+        yield { type: 'block-start', index: ++index, blockType: type };
+      }
+      block.text += delta;
+      yield { type: type === 'text' ? 'text-delta' : 'reasoning-delta', index, text: delta };
+    }
+    if (block) yield end();
+    if (signal.aborted) throw signal.reason;
+    if (failure) throw failure;
+    if (!block) throw new Error(route.name + ' 未返回内容，请检查连接状态。');
+    if (usage) yield { type: 'usage', usage };
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  } finally {
+    cancel.abort();
+    await done;
+    activity?.finishTurn(request.sessionId, turnNumber, signal.aborted ? 'aborted' : failure ? 'error' : 'completed');
+  }
+}
+
+export function createAgentAdapter(ctx, lifetime, route, extra = {}) {
+  const adapter = {
+    providerInfo: () => ({ id: route.provider, name: route.name }),
+    providerRetryPolicy: () => undefined,
+    listModels: route.listModels,
+    resolveModel: route.resolveModel,
+    async prepareCall(provider, id) {
+      return { model: await adapter.resolveModel(provider, id), stream: request => adapter.stream(request) };
+    },
+    async *stream(request) {
+      try {
+        if (request.purpose !== undefined) {
+          // As for MiniMax, keep title and compaction prompts off the working thread.
+          const fallback = await ctx.agentDefaultModel.currentSelection();
+          if (!fallback || [CODEX, MINIMAX, ANTIGRAVITY, CLAUDE_CODE, CODEX_CLI].includes(fallback.provider) || String(fallback.provider ?? '').startsWith('acp:')) {
+            throw new Error('未配置 DSH 辅助模型。');
+          }
+          const { reasoningEffort, ...rest } = request;
+          yield* ctx.llm.stream({ ...rest, ...fallback });
+          return;
+        }
+        yield* streamTurn(ctx, request, lifetime, route, extra);
+      } catch (error) {
+        const aborted = request.signal?.aborted || lifetime?.aborted;
+        yield { type: 'finish', reason: {
+          kind: aborted ? 'aborted' : 'error',
+          failure: {
+            code: aborted ? 'ABORTED' : route.errorCode,
+            message: aborted ? '已停止。' : (error?.message || String(error)),
+          },
+        } };
+      }
+    },
+  };
+  return adapter;
+}
+
+// session.selectModel persists the global default as well. Bind the new agent
+// directly after validating its native DSH workspace and the advertised model.
+const selecting = new WeakSet();
+
+async function bind(ctx, options, body) {
+  const { sessionId, workspaceId } = body ?? {};
+  if (!sessionId || typeof sessionId !== 'string') throw new Error('缺少 DSH 会话。');
+  const agent = ctx.agents.get(sessionId);
+  const check = () => {
+    const workspace = typeof workspaceId === 'string' && ctx.workspaceRegistry.get(workspaceId);
+    if (!agent || ctx.agents.get(sessionId) !== agent
+      || (!(options.allowNoWorkspace && workspaceId === undefined)
+        && (!workspace || !workspace.sessionIds.includes(sessionId) || agent.session.header.cwd !== workspace.path))
+      || agent.session.snapshotEvents().some(event => event.type === 'turn/start')) {
+      throw new Error('只能在所选工作区的新会话中启用 ' + options.name + '。');
+    }
+    if (typeof agent.model?.select !== 'function' && typeof ctx.agents?.selectForNextRequest !== 'function') {
+      throw new Error('当前 DSH 版本不支持独立的会话模型，请更新 DSH。');
+    }
+  };
+  check();
+  if (selecting.has(agent)) throw new Error('正在设置此会话的助手。');
+  selecting.add(agent);
+  try {
+    const chosen = await options.model(body);
+    const model = typeof chosen === 'string' ? chosen : chosen.model;
+    const reasoningEffort = typeof body?.effort === 'string' && body.effort ? body.effort
+      : (typeof chosen === 'object' ? chosen.reasoningEffort : undefined);
+    const selection = {
+      provider: options.provider,
+      model,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+    };
+    await ctx.llm.resolveCallConfig(selection);
+    check();
+    await options.prepare?.({
+      sessionId,
+      workspace: agent.session.header.cwd,
+      profileId: body.profileId,
+      ...(body.mode !== undefined ? { mode: body.mode } : {}),
+    });
+    check();
+    if (typeof agent.model?.select === 'function') agent.model.select(selection);
+    else ctx.agents.selectForNextRequest(agent, selection);
+  } finally {
+    selecting.delete(agent);
+  }
+}
+
+export function registerPicker(ctx, options) {
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: '/api/dsh-orac/' + options.path, methods: ['GET', 'POST'], requestBody: 'buffered',
+    async fetch(request) {
+      const headers = { 'Cache-Control': 'no-store' };
+      try {
+        if (request.method === 'GET') {
+          const info = await options.describe(new URL(request.url).searchParams);
+          return Response.json({ ok: true, ...info }, { headers });
+        }
+        if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
+          throw new Error('Expected JSON.');
+        }
+        const raw = await request.text();
+        if (raw.length > 4096) throw new Error('Request too large.');
+        await bind(ctx, options, JSON.parse(raw));
+        return Response.json({ ok: true }, { headers });
+      } catch (error) {
+        return Response.json({ ok: false, error: error.message }, { status: 400, headers });
+      }
+    },
+  }));
+}

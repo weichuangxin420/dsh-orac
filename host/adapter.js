@@ -60,8 +60,8 @@ function describeModel(entry) {
   };
 }
 
-/** Async queue feeding ACP notifications into the adapter's generator. */
-function createQueue() {
+/** Feed agent notifications into a streaming adapter. */
+export function createQueue() {
   const items = [];
   let wake = null;
   let closed = false;
@@ -131,8 +131,18 @@ export function createAdapter(options) {
     return undefined;
   };
 
+  /** Hydrate the cached catalog once the async PluginStore finishes loading. */
+  function hydrateCatalog() {
+    if (catalog.length > 0) return;
+    if (!Array.isArray(store.catalog?.models) || store.catalog.models.length === 0) return;
+    catalog = store.catalog.models;
+    if (typeof store.catalog.currentModelId === 'string') currentModelId = store.catalog.currentModelId;
+    if (typeof store.catalog.fetchedAt === 'number') catalogFetchedAt = store.catalog.fetchedAt;
+  }
+
   /** Refresh the model catalog from a real session response. */
   async function fetchCatalog(force) {
+    hydrateCatalog();
     if (!force && catalog.length > 0 && Date.now() - catalogFetchedAt < CATALOG_TTL_MS) return catalog;
     if (catalogPromise !== null) return catalogPromise;
     catalogPromise = (async () => {
@@ -145,12 +155,16 @@ export function createAdapter(options) {
         void acp.closeSession(created.sessionId).catch(() => {});
       }
       const list = Array.isArray(response?.models?.availableModels) ? response.models.availableModels : [];
+      const prevKey = JSON.stringify(catalog);
       catalog = list.map(describeModel);
       if (typeof response?.models?.currentModelId === 'string') currentModelId = response.models.currentModelId;
       if (currentModelId === null) currentModelId = catalog[0]?.id ?? null;
       catalogFetchedAt = Date.now();
       store.catalog = { models: catalog, currentModelId, fetchedAt: catalogFetchedAt };
       void store.save();
+      if (JSON.stringify(catalog) !== prevKey) {
+        try { options.onCatalogChange?.(); } catch { /* ignore */ }
+      }
       return catalog;
     })().finally(() => {
       catalogPromise = null;
@@ -261,8 +275,19 @@ export function createAdapter(options) {
       return undefined;
     },
 
-    async listModels() {
-      const models = await fetchCatalog(false);
+    cachedModels() {
+      hydrateCatalog();
+      return catalog.map((entry) => ({
+        provider: PROVIDER,
+        id: entry.id,
+        name: entry.name,
+        ...(entry.description === undefined ? {} : { description: entry.description }),
+        inputModalities: ['text', 'image'],
+      }));
+    },
+
+    async listModels(_provider, callOptions) {
+      const models = await fetchCatalog(callOptions?.force === true);
       return models.map((entry) => ({
         provider: PROVIDER,
         id: entry.id,
@@ -326,20 +351,28 @@ export function createAdapter(options) {
       if (blocks.length === 0) throw adapterError('The request carries no user text to forward.', 'EMPTY_PROMPT');
 
       const queue = createQueue();
+      const activity = options.activity;
+      const turnNumber = typeof options.turnNumberOf === 'function' ? options.turnNumberOf(dshSessionId) : 1;
+      activity?.startTurn(dshSessionId, turnNumber, PROVIDER);
       let result = null;
       let failure = null;
       const promptPromise = serialize(dshSessionId, async () => {
         const cwd = await resolveCwd(dshSessionId, request, options.sessionCwd);
         const session = await ensureSession(dshSessionId, cwd);
         await applyControls(session.mcodeSessionId, request.model, request.reasoningEffort, session.currentModelId);
-        return acp.prompt({
-          sessionId: session.mcodeSessionId,
-          blocks,
-          signal: request.signal,
-          onUpdate: (update) => {
-            queue.push(update);
-          },
-        });
+        const releaseBusy = options.onTurnStart?.(session.mcodeSessionId, dshSessionId, request.signal);
+        try {
+          return await acp.prompt({
+            sessionId: session.mcodeSessionId,
+            blocks,
+            signal: request.signal,
+            onUpdate: (update) => {
+              queue.push(update);
+            },
+          });
+        } finally {
+          releaseBusy?.();
+        }
       });
       const settled = promptPromise.then(
         (value) => { result = value; },
@@ -373,6 +406,7 @@ export function createAdapter(options) {
             continue;
           }
           if (kind === 'tool_call' || kind === 'tool_call_update') {
+            if (activity) recordMiniMaxTool(activity, dshSessionId, turnNumber, update);
             const line = toolLine(update);
             if (line === null) continue;
             if (open !== 'reasoning') {
@@ -424,13 +458,24 @@ export function createAdapter(options) {
         }
         queue.close();
         void settled;
+        activity?.finishTurn(
+          dshSessionId,
+          turnNumber,
+          request.signal?.aborted === true ? 'aborted' : failure !== null ? 'error' : 'completed',
+        );
       }
     },
   };
 
   async function* delegate(request) {
     const selection = await options.defaultSelection();
-    if (selection === null || selection === undefined || selection.provider === PROVIDER) {
+    if (selection === null || selection === undefined
+      || selection.provider === PROVIDER
+      || selection.provider === 'codex-bridge'
+      || selection.provider === 'antigravity-cli'
+      || selection.provider === 'claude-code-cli'
+      || selection.provider === 'codex-cli'
+      || String(selection.provider ?? '').startsWith('acp:')) {
       throw adapterError('No auxiliary model is available for this request.', 'NO_AUXILIARY_MODEL');
     }
     const rest = { ...request };
@@ -454,6 +499,32 @@ function toolLine(update) {
   const status = typeof update.status === 'string' ? update.status : undefined;
   if (status === 'completed' || status === 'failed') return '  ↳ ' + status + '\n';
   return null;
+}
+
+function recordMiniMaxTool(activity, sessionId, turnNumber, update) {
+  const states = { pending: 'running', in_progress: 'running', completed: 'completed', failed: 'failed' };
+  const diffItem = Array.isArray(update.content) ? update.content.find(item => item?.type === 'diff') : undefined;
+  const rawCmd = update.rawInput?.command ?? update.rawInput?.CommandLine ?? update.input?.command;
+  const targetPath = diffItem?.path ?? update.locations?.[0]?.path ?? update.rawInput?.path ?? update.rawInput?.file_path;
+  const outputParts = [];
+  if (Array.isArray(update.content)) {
+    for (const item of update.content) {
+      if (item?.type === 'content' && typeof item.content?.text === 'string') outputParts.push(item.content.text);
+      else if (typeof item?.text === 'string') outputParts.push(item.text);
+    }
+  }
+  if (typeof update.rawOutput === 'string' && update.rawOutput.trim()) outputParts.push(update.rawOutput);
+  const name = [update.name, update.title].filter(v => typeof v === 'string' && v.trim()).join(' · ') || 'tool';
+  activity.recordTool(sessionId, turnNumber, PROVIDER, {
+    id: update.toolCallId,
+    name,
+    kind: update.kind,
+    status: states[update.status] ?? (update.sessionUpdate === 'tool_call' ? 'running' : undefined),
+    command: typeof rawCmd === 'string' ? rawCmd : undefined,
+    path: typeof targetPath === 'string' ? targetPath : undefined,
+    output: outputParts.join('\n') || undefined,
+    diff: diffItem ? { path: diffItem.path || targetPath || '', before: diffItem.oldText, after: diffItem.newText } : undefined,
+  });
 }
 
 /**
