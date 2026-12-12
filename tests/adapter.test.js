@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { PROVIDER, createAdapter } from '../host/adapter.js';
+import { PROVIDER, createAdapter, friendlyFailure } from '../host/adapter.js';
 
 function fakeAcp(handlers = {}) {
   let created = 0;
@@ -171,4 +171,12 @@ test('auxiliary requests fail clearly when the default route is this provider', 
   await assert.rejects(async () => {
     for await (const chunk of adapter.stream(request({ purpose: 'compaction' }))) void chunk;
   }, /auxiliary model/u);
+});
+
+
+test('friendlyFailure adds guidance for an exhausted MiniMax balance', () => {
+  const text = friendlyFailure('Internal error: MiniMax Code Runtime failed: insufficient balance (1008)');
+  assert.match(text, /^Internal error: MiniMax Code Runtime failed: insufficient balance \(1008\)/);
+  assert.match(text, /M3\.1-Flash/);
+  assert.equal(friendlyFailure('boom'), 'boom');
 });

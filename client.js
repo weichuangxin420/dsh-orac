@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useEffect, useState } = React;
+    const { useEffect, useRef, useState } = React;
     const ns = 'dsh-minimax-code';
     const provider = 'minimax-code';
     const fallbackModel = 'minimax/MiniMax-M3.1-Flash';
@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
       nativeTitle: 'DSH conversation',
       nativeBody: 'Runs on the model configured in this DSH, with DSH tools and permissions.',
       minimaxTitle: 'MiniMax Code',
-      minimaxBody: 'Runs MiniMax Code (mcode) in its own process; the model route is `minimax-code`.',
+      minimaxBody: 'Runs MiniMax Code (mcode) in its own process, on the minimax-code model route.',
       workspace: 'Workspace',
       noWorkspace: 'No workspace yet',
       cancel: 'Cancel',
@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
       nativeTitle: 'DSH 原生会话',
       nativeBody: '使用 DSH 里配置的模型，工具与权限都由 DSH 提供。',
       minimaxTitle: 'MiniMax Code',
-      minimaxBody: '由 MiniMax Code（mcode）在自己的进程里运行，模型路由为 `minimax-code`。',
+      minimaxBody: '由 MiniMax Code（mcode）在自己的进程里运行，走 minimax-code 模型路由。',
       workspace: '工作区',
       noWorkspace: '还没有工作区',
       cancel: '取消',
@@ -54,6 +54,9 @@ window.__ModuleLoader__.load({
       minimaxSession: 'MiniMax Code 会话',
       choose: '创建',
     };
+
+    /** Sessions this page started on the MiniMax route, marked before the log is persisted. */
+    const started = new Set();
 
     /** Two-way state shared by the row button and the overlay dialog. */
     const picker = { open: false, listeners: new Set() };
@@ -113,7 +116,13 @@ window.__ModuleLoader__.load({
         const sessionId = created.value.sessionId;
         const model = await resolveModel();
         const selected = await ctx.remote.session.selectModel({ sessionId, provider, model });
-        if (!selected || !selected.ok) throw new Error(describe(selected));
+        if (!selected || !selected.ok) {
+          // A Session that cannot take the route would be a dead row in the
+          // sidebar, so drop it before reporting the failure.
+          try { await ctx.uiWorkspace.archiveSession(sessionId, { stopActivity: true }); } catch { /* best effort */ }
+          throw new Error(describe(selected));
+        }
+        started.add(sessionId);
         ctx.uiWorkspace.openSession(sessionId);
         return sessionId;
       }
@@ -153,6 +162,7 @@ window.__ModuleLoader__.load({
       const [pickedId, setPickedId] = useState('');
       const [busy, setBusy] = useState('');
       const [error, setError] = useState('');
+      const first = useRef(null);
 
       const ordered = workspaces.slice().sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || '')));
       const current = ordered.find(entry => entry.workspaceId === pickedId) || ordered[0];
@@ -161,14 +171,17 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!open) return undefined;
         const onKey = (event) => {
-          if (event.key === 'Escape') { setOpen(false); }
+          if (event.key === 'Escape' && !busy) { setOpen(false); }
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-      }, [open]);
+      }, [open, busy]);
 
       useEffect(() => {
-        if (open) { setError(''); setBusy(''); }
+        if (!open) return;
+        setError('');
+        setBusy('');
+        if (first.current && typeof first.current.focus === 'function') first.current.focus();
       }, [open]);
 
       if (!open) return null;
@@ -192,6 +205,7 @@ window.__ModuleLoader__.load({
         type: 'button',
         className: 'dshmc-card' + (busy === kind ? ' is-busy' : ''),
         disabled: busy !== '',
+        ref: kind === 'native' ? first : undefined,
         onClick: () => { void run(kind); },
       },
       h('span', { className: 'dshmc-card-top' },
@@ -203,7 +217,7 @@ window.__ModuleLoader__.load({
       return h('div', {
         className: 'dshmc-scrim',
         role: 'presentation',
-        onMouseDown: event => { if (event.target === event.currentTarget) setOpen(false); },
+        onMouseDown: event => { if (event.target === event.currentTarget && !busy) setOpen(false); },
       },
       h('div', { className: 'dshmc-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('dialogTitle') },
         h('div', { className: 'dshmc-dialog-head' },
@@ -249,6 +263,7 @@ window.__ModuleLoader__.load({
     /** The row mark for one Session whose durable selection is the MiniMax route. */
     function SessionMark({ sessionId, useSessions, t, refresh }) {
       const isMiniMax = useSessions((state) => {
+        if (started.has(sessionId)) return true;
         const selection = selectionOf(state, sessionId);
         const chosen = selection ? (selection.next || selection.lastUsed) : undefined;
         return chosen ? chosen.provider === provider : undefined;
@@ -310,11 +325,12 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(ns, { en, zh }));
         const t = ctx.locale.bind(ns);
-        const asked = new Set();
+        const asked = new Map();
         const refresh = (sessionId) => {
-          if (!sessionId || asked.has(sessionId)) return;
-          asked.add(sessionId);
-          void ctx.sessions.refreshProjections(sessionId).catch(() => { asked.delete(sessionId); });
+          const attempts = asked.get(sessionId) ?? 0;
+          if (!sessionId || attempts >= 2) return;
+          asked.set(sessionId, attempts + 1);
+          void ctx.sessions.refreshProjections(sessionId).catch(() => {});
         };
         const actions = createActions(ctx);
 

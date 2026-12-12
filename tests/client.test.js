@@ -18,6 +18,7 @@ const React = {
   },
   Fragment: Symbol('fragment'),
   useEffect() {},
+  useRef(value) { return { current: value }; },
   useState(value) { return [value, () => {}]; },
 };
 
@@ -53,7 +54,9 @@ function makeContext(overrides = {}) {
   const sessions = {
     started: [],
     projections: [],
+    archived: [],
     refreshProjections(id) { this.projections.push(id); return Promise.resolve(); },
+    archiveSession(id) { this.archived.push(id); return Promise.resolve(); },
     opened: [],
     startSession(workspaceId) { this.started.push(workspaceId); },
     openSession(sessionId) { this.opened.push(sessionId); },
@@ -144,12 +147,13 @@ test('startMiniMax surfaces a refused creation and opens nothing', async () => {
   assert.deepEqual(sessions.opened, []);
 });
 
-test('startMiniMax surfaces a refused model selection and opens nothing', async () => {
+test('startMiniMax surfaces a refused model selection, drops the Session and opens nothing', async () => {
   const { plugin } = loadPlugin();
   const { ctx, sessions, remote } = makeContext();
   remote.session.selectModel = async () => ({ ok: false, error: { code: 'session/provider-models-unavailable', message: 'minimax-code' } });
   await assert.rejects(plugin.createActions(ctx).startMiniMax('ws-1'), /provider-models-unavailable/);
   assert.deepEqual(sessions.opened, []);
+  assert.deepEqual(sessions.archived, ['sess-new']);
 });
 
 test('the row mark asks the controller to load the projection once per Session', () => {

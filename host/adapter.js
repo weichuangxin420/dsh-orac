@@ -19,6 +19,20 @@ const CATALOG_TTL_MS = 30 * 60 * 1000;
 const MAX_PROMPT_BLOCKS = 8;
 
 /** Error shape the harness understands: a code plus a human-readable message. */
+/**
+ * Turn an account-level failure MiniMax reports verbatim into something a
+ * reader can act on, keeping the original line first.
+ * @param {string} message - failure text from the ACP turn.
+ * @returns the message with guidance appended when it is recognizable.
+ */
+export function friendlyFailure(message) {
+  const text = String(message ?? '');
+  if (/insufficient balance|余额不足|quota exceeded|no credits/i.test(text)) {
+    return `${text}\n\nMiniMax 账号额度不足：MiniMax-M4 需要单独额度，请在模型选择器里切到 MiniMax-M3.1-Flash。`;
+  }
+  return text;
+}
+
 function adapterError(message, code) {
   const error = new Error(message);
   error.code = code;
@@ -375,7 +389,7 @@ export function createAdapter(options) {
             reason: {
               kind: 'error',
               failure: {
-                message: failure instanceof Error ? failure.message : String(failure),
+                message: friendlyFailure(failure instanceof Error ? failure.message : String(failure)),
                 code: typeof failure?.code === 'string' ? String(failure.code) : 'MINIMAX_CODE_ERROR',
               },
             },
