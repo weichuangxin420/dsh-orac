@@ -38,6 +38,20 @@ window.__ModuleLoader__.load({
       failed: 'Could not start the conversation',
       minimaxSession: 'MiniMax Code conversation',
       choose: 'Start',
+      statusTitle: 'MiniMax Code bridge',
+      statusLead: 'Read-only state of the mirror pass and the model route.',
+      statusVersion: 'Plugin version',
+      statusRoot: 'Session store',
+      statusMirrors: 'Mirrored conversations',
+      statusModels: 'Advertised models',
+      statusWatch: 'Live watch',
+      statusWatchOn: 'watching',
+      statusWatchOff: 'interval only',
+      statusLastSync: 'Last sync',
+      statusNever: 'not yet',
+      statusRefresh: 'Refresh',
+      statusFailed: 'Could not read the bridge status',
+      statusError: 'Last error',
     };
     const zh = {
       newSession: '新建会话',
@@ -55,6 +69,20 @@ window.__ModuleLoader__.load({
       failed: '创建会话失败',
       minimaxSession: 'MiniMax Code 会话',
       choose: '创建',
+      statusTitle: 'MiniMax Code 桥接',
+      statusLead: '镜像同步与模型路由的只读状态。',
+      statusVersion: '插件版本',
+      statusRoot: '会话目录',
+      statusMirrors: '已镜像会话',
+      statusModels: '可用模型',
+      statusWatch: '实时监听',
+      statusWatchOn: '监听中',
+      statusWatchOff: '仅定时同步',
+      statusLastSync: '上次同步',
+      statusNever: '还没同步过',
+      statusRefresh: '刷新',
+      statusFailed: '读取桥接状态失败',
+      statusError: '上次错误',
     };
 
     /** Sessions this page started on the MiniMax route, marked before the log is persisted. */
@@ -286,6 +314,49 @@ window.__ModuleLoader__.load({
       return fromSummary || fromSnapshot;
     }
 
+    /** Plugin page card: what the mirror pass and the route are doing right now. */
+    function StatusCard({ t }) {
+      const [tick, setTick] = useState(0);
+      const [data, setData] = useState(null);
+      const [error, setError] = useState('');
+
+      useEffect(() => {
+        let alive = true;
+        setError('');
+        fetch('api/dsh-orac/status')
+          .then(response => response.json())
+          .then((body) => { if (alive) setData(body); })
+          .catch((failure) => { if (alive) setError(failure instanceof Error ? failure.message : String(failure)); });
+        return () => { alive = false; };
+      }, [tick]);
+
+      const row = (label, value) => h('div', { className: 'dshmc-status-row' },
+        h('span', { className: 'dshmc-status-label' }, label),
+        h('span', { className: 'dshmc-status-value' }, value));
+
+      const sync = data && data.lastSync;
+      const when = sync ? new Date(sync.at).toLocaleString() : t('statusNever');
+      return h('section', { className: 'dshmc-status' },
+        h('div', { className: 'dshmc-status-head' },
+          h('div', null,
+            h('div', { className: 'dshmc-status-title' }, t('statusTitle')),
+            h('div', { className: 'dshmc-status-lead' }, t('statusLead'))),
+          h('button', {
+            type: 'button', className: 'dshmc-secondary', onClick: () => setTick(tick + 1),
+          }, t('statusRefresh'))),
+        error ? h('div', { className: 'dshmc-error', role: 'alert' }, `${t('statusFailed')} — ${error}`) : null,
+        data ? h('div', { className: 'dshmc-status-grid' },
+          row(t('statusVersion'), String(data.version ?? '—')),
+          row(t('statusRoot'), String(data.sessionRoot ?? '—')),
+          row(t('statusMirrors'), String(data.mirrors ?? 0)),
+          row(t('statusModels'), String(data.models ?? 0)),
+          row(t('statusWatch'), data.watching ? t('statusWatchOn') : t('statusWatchOff')),
+          row(t('statusLastSync'), sync
+            ? `${when} · +${String(sync.imported)} / ~${String(sync.updated)} / ${String(sync.failed)} failed`
+            : when),
+          data.error ? row(t('statusError'), String(data.error)) : null) : null);
+    }
+
     /** The row mark for one Session whose durable selection is the MiniMax route. */
     function SessionMark({ sessionId, useSessions, t, refresh }) {
       const isMiniMax = useSessions((state) => {
@@ -320,6 +391,13 @@ window.__ModuleLoader__.load({
 .dshmc-foot-wide{justify-content:flex-start}
 .dshmc-minimax-icon{display:block;object-fit:contain}
 .dshmc-row-mark{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:var(--dsw-alias-state-business-primary,#4c8dff)}
+.dshmc-status{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-layer-2,#242426)}
+.dshmc-status-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.dshmc-status-title{font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary,#f2f2f2)}
+.dshmc-status-lead{margin-top:4px;font-size:12px;line-height:1.5;color:var(--dsw-alias-label-secondary,#a8a8a8)}
+.dshmc-status-grid{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;font-size:12.5px}
+.dshmc-status-label{color:var(--dsw-alias-label-tertiary,#8a8a8a);white-space:nowrap}
+.dshmc-status-value{color:var(--dsw-alias-label-primary,#e6e6e6);word-break:break-all}
 .dshmc-scrim{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.55));backdrop-filter:blur(3px)}
 .dshmc-dialog{width:min(520px,100%);max-height:calc(100vh - 48px);overflow:auto;padding:20px;border-radius:16px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-layer-1,#1c1c1e);color:var(--dsw-alias-label-primary,#f2f2f2);box-shadow:0 24px 64px rgba(0,0,0,.5)}
 .dshmc-dialog-head{display:flex;align-items:center;gap:12px}
@@ -396,6 +474,10 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay', id: 'minimax-picker', order: 900, locale: ns,
         }, props => h(PickerDialog, { t, useWorkspaces: props.useWorkspaces, actions })));
+
+        ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config', key: 'dsh-orac', locale: ns,
+        }, props => (props.view === 'page' ? h(React.Fragment, null, h('style', null, styles), h(StatusCard, { t })) : null)));
 
         ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
           name: 'sidebar.session.row.leading', id: 'minimax-mark', locale: ns,

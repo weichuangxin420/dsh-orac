@@ -84,6 +84,7 @@ export async function mirrorSessions(options) {
       if (mirror?.dshSessionId !== undefined) {
         const changed = await appendNewTurns({
           persistence, store, mirror, mcodeSessionId, turns, modelId, provider, log,
+          title: typeof session.title === 'string' ? session.title : '',
         });
         if (changed) updated.push(mirror.dshSessionId);
         else skipped += 1;
@@ -91,6 +92,7 @@ export async function mirrorSessions(options) {
       }
       const dshSessionId = await createMirror({
         persistence, workspace, store, mcodeSessionId, cwd, turns, modelId, provider, log,
+        title: typeof session.title === 'string' ? session.title : '',
       });
       imported.push(dshSessionId);
     } catch (error) {
@@ -123,9 +125,12 @@ async function createMirror(context) {
     seedSystemMessage: true,
   });
   const firstUserSeq = rendered.events.find((event) => event.type === 'user/message')?.seq ?? 0;
+  const chosenTitle = typeof context.title === 'string' && context.title.trim().length > 0
+    ? context.title.trim()
+    : titleFor(limited);
   const events = [
     ...rendered.events,
-    { ...titleEvent(titleFor(limited), firstUserSeq), seq: rendered.nextSeq, time: rendered.nextTime },
+    { ...titleEvent(chosenTitle, firstUserSeq), seq: rendered.nextSeq, time: rendered.nextTime },
     {
       ...modelSelectionEvent(provider, modelId),
       seq: rendered.nextSeq + 1,
@@ -158,14 +163,15 @@ async function createMirror(context) {
     dshSessionId: header.id,
     cwd,
     importedTurns: limited.length,
+    title: chosenTitle,
     live: false,
   });
   return header.id;
 }
 
-/** Append turns that the stored DSH session does not have yet. */
+/** Append turns — and a renamed title — that the stored DSH session does not have yet. */
 async function appendNewTurns(context) {
-  const { persistence, store, mirror, mcodeSessionId, turns, modelId, log } = context;
+  const { persistence, store, mirror, mcodeSessionId, turns, modelId, title, log } = context;
   let events;
   const reader = await persistence.open(mirror.dshSessionId, 'read');
   try {
@@ -180,20 +186,33 @@ async function appendNewTurns(context) {
     await reader.close();
   }
   const storedTurns = events.filter((event) => event.type === 'turn/start').length;
-  if (turns.length <= storedTurns) return false;
   const pending = turns.slice(storedTurns, storedTurns + MAX_TURNS_PER_SYNC);
-  const last = events[events.length - 1];
-  const rendered = renderTurns({
-    turns: pending,
-    startTurn: storedTurns + 1,
-    startSeq: events.length,
-    startTime: (last?.time ?? Date.now()) + 1,
-    modelId,
-    seedSystemMessage: false,
-  });
+  const firstUserSeq = events.find((event) => event.type === 'user/message')?.seq ?? 0;
+  const wanted = typeof title === 'string' ? title.trim() : '';
+  const rename = wanted.length > 0 && wanted !== mirror.title && firstUserSeq > 0;
+  if (pending.length === 0 && !rename) return false;
+
+  let nextSeq = events.length;
+  let nextTime = (events[events.length - 1]?.time ?? Date.now()) + 1;
+  const batch = [];
+  if (pending.length > 0) {
+    const rendered = renderTurns({
+      turns: pending,
+      startTurn: storedTurns + 1,
+      startSeq: nextSeq,
+      startTime: nextTime,
+      modelId,
+      seedSystemMessage: false,
+    });
+    batch.push(...rendered.events);
+    nextSeq = rendered.nextSeq;
+    nextTime = rendered.nextTime;
+  }
+  if (rename) batch.push({ ...titleEvent(wanted, firstUserSeq), seq: nextSeq, time: nextTime });
+
   const writer = await persistence.open(mirror.dshSessionId, 'write');
   try {
-    await writer.append(rendered.events);
+    await writer.append(batch);
     await writer.flush();
   } finally {
     await writer.close();
@@ -201,6 +220,7 @@ async function appendNewTurns(context) {
   store.remember(mcodeSessionId, {
     ...mirror,
     importedTurns: storedTurns + pending.length,
+    ...(rename ? { title: wanted } : {}),
   });
   return true;
 }

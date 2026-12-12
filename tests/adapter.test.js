@@ -194,6 +194,31 @@ test('forwards the operator text, not the context notice appended after it', asy
   assert.deepEqual(forwarded, [{ type: 'text', text: 'real question' }]);
 });
 
+test('forwards image attachments, and accepts an attachment-only turn', async () => {
+  let forwarded = null;
+  const acp = fakeAcp({
+    prompt: async ({ blocks }) => { forwarded = blocks; return { stopReason: 'end_turn' }; },
+  });
+  const adapter = createAdapter({ acp, store: fakeStore() });
+  const image = { type: 'image', mediaType: 'image/png', data: 'aGVsbG8=' };
+  await collect(adapter.stream(request({
+    messages: [{ role: 'user', content: [image], source: { kind: 'user' } }],
+  })));
+  assert.deepEqual(forwarded, [{ type: 'image', mimeType: 'image/png', data: 'aGVsbG8=' }]);
+
+  await collect(adapter.stream(request({
+    messages: [{
+      role: 'user',
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: 'what is this?' }, image, { type: 'file', receiptId: 'r1' }],
+    }],
+  })));
+  assert.equal(forwarded[0].type, 'text');
+  assert.equal(forwarded[0].text, 'what is this?');
+  assert.match(forwarded[1].text, /file attachment/u);
+  assert.equal(forwarded[2].type, 'image');
+});
+
 test('friendlyFailure adds guidance for an exhausted MiniMax balance', () => {
   const text = friendlyFailure('Internal error: MiniMax Code Runtime failed: insufficient balance (1008)');
   assert.match(text, /^Internal error: MiniMax Code Runtime failed: insufficient balance \(1008\)/);

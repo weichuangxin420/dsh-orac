@@ -82,12 +82,12 @@ function makeContext(overrides = {}) {
   return { ctx, calls, sessions, remote };
 }
 
-test('registers the new-session row, the footer entry, the picker overlay and the row mark', () => {
+test('registers the new-session row, footer entry, picker, status card and row mark', () => {
   const { plugin } = loadPlugin();
   const { ctx, calls } = makeContext();
   plugin.apply(ctx);
   const names = calls.filter(([kind]) => kind === 'register').map(([, options]) => options.name);
-  assert.deepEqual(names, ['sidebar.session.action', 'sidebar.footer.action', 'shell.overlay', 'sidebar.session.row.leading']);
+  assert.deepEqual(names, ['sidebar.session.action', 'sidebar.footer.action', 'shell.overlay', 'plugins.bundle.config', 'sidebar.session.row.leading']);
   const ids = calls.filter(([kind]) => kind === 'register').map(([, options]) => options.id);
   assert.equal(new Set(ids).size, ids.length, 'occupant ids must be distinct');
   assert.deepEqual(plugin.inject, ['slots', 'locale', 'uiWorkspace', 'remote', 'sessions']);

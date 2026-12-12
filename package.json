@@ -1,6 +1,6 @@
 {
   "name": "dsh-orac",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "license": "MIT",
   "description": "Run MiniMax Code (mcode acp) as a native DSH model route and mirror its conversations into DSH workspaces.",
@@ -39,6 +39,6 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check host/index.js && node --check host/acp.js && node --check host/adapter.js && node --check host/importer.js && node --check host/turns.js && node --check host/store.js && node --check client.js"
+    "check": "node --check host/index.js && node --check host/acp.js && node --check host/adapter.js && node --check host/importer.js && node --check host/turns.js && node --check host/store.js && node --check host/watch.js && node --check client.js"
   }
 }

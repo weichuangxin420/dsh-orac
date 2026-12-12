@@ -14,12 +14,14 @@ import { AcpClient } from './acp.js';
 import { PROVIDER, createAdapter } from './adapter.js';
 import { mirrorSessions } from './importer.js';
 import { defaultSessionRoot } from './session-store.js';
+import { watchSessionStore } from './watch.js';
 import { PluginStore } from './store.js';
 
 export const name = 'dsh-orac';
 
-export const inject = ['llm', 'sessionPersistence', 'profileContext', 'tools', 'agentDefaultModel'];
+export const inject = ['llm', 'sessionPersistence', 'profileContext', 'tools', 'agentDefaultModel', 'connection'];
 
+const BASE = '/api/dsh-orac';
 const DEFAULT_MODEL = 'minimax/MiniMax-M4';
 const DEFAULT_SYNC_MINUTES = 10;
 
@@ -124,6 +126,11 @@ export function apply(ctx, config = {}) {
   /** mcode session ids with a live prompt in flight */
   const busySessions = new Set();
   let lastSync = null;
+  let lastError = null;
+  let watching = false;
+  const sessionRoot = typeof config.sessionStore === 'string' && config.sessionStore.length > 0
+    ? config.sessionStore
+    : defaultSessionRoot();
 
   /** Run one mirror pass, coalescing concurrent callers. */
   function sync() {
@@ -146,10 +153,11 @@ export function apply(ctx, config = {}) {
         log,
         provider: PROVIDER,
         modelId,
-        sessionRoot: typeof config.sessionStore === 'string' ? config.sessionStore : defaultSessionRoot(),
+        sessionRoot,
         busy: (sessionId) => busySessions.has(sessionId),
       });
       lastSync = { at: Date.now(), ...result };
+      lastError = null;
       if (result.imported.length > 0 || result.updated.length > 0) {
         log('[minimax-code] mirrored ' + String(result.imported.length) + ' new, '
           + String(result.updated.length) + ' updated conversation(s)');
@@ -162,6 +170,14 @@ export function apply(ctx, config = {}) {
       syncing = null;
     });
     return syncing;
+  }
+
+  /** Run a sync pass and keep its failure visible on the status page. */
+  function syncQuietly(reason) {
+    void sync().catch((error) => {
+      lastError = error instanceof Error ? error.message : String(error);
+      log('[dsh-orac] ' + reason + ' failed: ' + lastError);
+    });
   }
 
   const registration = ctx.llm.registerAdapter([PROVIDER], adapter);
@@ -184,9 +200,7 @@ export function apply(ctx, config = {}) {
     child.effect(() => {
       const timer = setTimeout(() => {
         if (disposed) return;
-        void sync().catch((error) => {
-          log('[minimax-code] startup sync failed: ' + (error instanceof Error ? error.message : String(error)));
-        });
+        syncQuietly('startup sync');
       }, 800);
       timer.unref?.();
       return () => clearTimeout(timer);
@@ -194,19 +208,49 @@ export function apply(ctx, config = {}) {
   });
   ctx.on('ready', () => {
     if (disposed || workspaces === null || lastSync !== null) return;
-    void sync().catch((error) => {
-      log('[minimax-code] startup sync failed: ' + (error instanceof Error ? error.message : String(error)));
-    });
+    syncQuietly('startup sync');
   });
+
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: BASE + '/status',
+    methods: ['GET'],
+    requestBody: 'buffered',
+    fetch: () => Promise.resolve(Response.json({
+      ok: true,
+      version: '0.3.0',
+      provider: PROVIDER,
+      sessionRoot,
+      watching,
+      mirrors: Object.keys(loadedStore?.mirrors ?? {}).length,
+      models: loadedStore?.catalog?.models?.length ?? 0,
+      lastSync: lastSync === null ? null : {
+        at: lastSync.at,
+        imported: lastSync.imported?.length ?? 0,
+        updated: lastSync.updated?.length ?? 0,
+        skipped: lastSync.skipped ?? 0,
+        failed: lastSync.failed?.length ?? 0,
+      },
+      error: lastError,
+    })),
+  }));
+
+  if (config.watchSessionStore !== false) {
+    ctx.effect(() => {
+      const handle = watchSessionStore(sessionRoot, () => {
+        if (disposed) return;
+        syncQuietly('watched sync');
+      }, { log });
+      watching = handle.active;
+      return () => { watching = false; handle.close(); };
+    });
+  }
 
   const minutes = Number.isFinite(config.syncIntervalMinutes) ? Number(config.syncIntervalMinutes) : DEFAULT_SYNC_MINUTES;
   if (minutes > 0) {
     ctx.effect(() => {
       const timer = setInterval(() => {
         if (disposed) return;
-        void sync().catch((error) => {
-          log('[minimax-code] scheduled sync failed: ' + (error instanceof Error ? error.message : String(error)));
-        });
+        syncQuietly('scheduled sync');
       }, minutes * 60_000);
       timer.unref?.();
       return () => clearInterval(timer);

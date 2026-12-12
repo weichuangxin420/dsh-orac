@@ -461,19 +461,31 @@ function promptBlocks(messages) {
     const kind = message?.source?.kind;
     if (typeof kind === 'string' && kind !== 'user') continue;
     const content = Array.isArray(message.content) ? message.content : [];
-    const parts = [];
+    const texts = [];
+    const images = [];
+    const files = [];
     for (const block of content) {
-      if (block?.type === 'text' && typeof block.text === 'string') parts.push(block.text);
+      if (block?.type === 'text' && typeof block.text === 'string') texts.push(block.text);
+      else if (block?.type === 'image' && typeof block.data === 'string' && block.data.length > 0) {
+        images.push({ type: 'image', mimeType: typeof block.mediaType === 'string' ? block.mediaType : 'image/png', data: block.data });
+      } else if (block?.type === 'file') files.push('file');
     }
-    const raw = parts.join('\n');
-    if (raw.trim().length === 0) continue;
-    candidates.push({ raw, cleaned: cleanUserText(raw) });
+    const raw = texts.join('\n');
+    const cleaned = cleanUserText(raw);
+    // An attachment-only message is a real request too, so it counts.
+    if (cleaned.length === 0 && images.length === 0) continue;
+    candidates.push({ cleaned, raw, images, files });
   }
-  const meaningful = [...candidates].reverse().find((entry) => entry.cleaned.length > 0);
-  const chosen = meaningful ?? candidates.at(-1);
-  if (chosen === undefined) return [];
-  const text = chosen.cleaned.length > 0 ? chosen.cleaned : chosen.raw;
-  return [{ type: 'text', text }].slice(-MAX_PROMPT_BLOCKS);
+  const meaningful = [...candidates].reverse().find((entry) => entry.cleaned.length > 0 || entry.images.length > 0);
+  if (meaningful === undefined) return [];
+  const blocks = [];
+  const text = meaningful.cleaned.length > 0 ? meaningful.cleaned : meaningful.raw;
+  if (text.length > 0) blocks.push({ type: 'text', text });
+  if (meaningful.files.length > 0) {
+    blocks.push({ type: 'text', text: `(${meaningful.files.length} file attachment(s) are not forwarded to MiniMax Code.)` });
+  }
+  blocks.push(...meaningful.images);
+  return blocks.slice(-MAX_PROMPT_BLOCKS);
 }
 
 /** Best-effort workspace directory for a request that has no mirror record. */
