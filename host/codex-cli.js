@@ -255,6 +255,9 @@ export class CodexAppServerClient {
       try { this.#onClose?.(err); } catch { /* ignore */ }
     };
     child.on('error', err => fail(err));
+    child.stdin.on('error', err => fail(err));
+    child.stdout.on('error', () => {});
+    child.stderr.on('error', () => {});
     child.on('exit', (code, sig) => {
       const detail = this.#stderr.trim();
       const msg = detail || `Codex CLI 已退出（code=${String(code)}, signal=${String(sig)}）。`;
