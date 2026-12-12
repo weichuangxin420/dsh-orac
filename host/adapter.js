@@ -158,13 +158,24 @@ export function createAdapter(options) {
     return catalogPromise;
   }
 
+  /**
+   * MiniMax session ids already attached to the current ACP child process.
+   * A resume is only needed after the child restarts: it is one extra
+   * round-trip per turn otherwise.
+   */
+  const attached = new Map();
+
   /** Resolve (or create) the MiniMax Code session behind one DSH session. */
   async function ensureSession(dshSessionId, cwd) {
     const mirror = findMirror(dshSessionId);
     if (mirror !== undefined) {
       const mcodeSessionId = mirror.mcodeSessionId;
+      if (attached.get(mcodeSessionId) === acp.generation) {
+        return { mcodeSessionId, cwd: mirror.cwd ?? cwd, resumed: true };
+      }
       try {
         const resumed = await acp.resumeSession({ sessionId: mcodeSessionId, cwd: mirror.cwd ?? cwd });
+        attached.set(mcodeSessionId, acp.generation);
         return {
           mcodeSessionId,
           cwd: mirror.cwd ?? cwd,
@@ -187,6 +198,7 @@ export function createAdapter(options) {
     });
     bindings.set(dshSessionId, mcodeSessionId);
     applied.delete(mcodeSessionId);
+    attached.set(mcodeSessionId, acp.generation);
     return {
       mcodeSessionId,
       cwd,
@@ -484,8 +496,11 @@ function promptBlocks(messages) {
   if (meaningful.files.length > 0) {
     blocks.push({ type: 'text', text: `(${meaningful.files.length} file attachment(s) are not forwarded to MiniMax Code.)` });
   }
-  blocks.push(...meaningful.images);
-  return blocks.slice(-MAX_PROMPT_BLOCKS);
+  // Keep the prompt first and only spend the remaining slots on images: a
+  // question with many screenshots must not lose its text.
+  const room = Math.max(0, MAX_PROMPT_BLOCKS - blocks.length);
+  blocks.push(...meaningful.images.slice(-room));
+  return blocks;
 }
 
 /** Best-effort workspace directory for a request that has no mirror record. */

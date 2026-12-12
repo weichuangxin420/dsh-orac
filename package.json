@@ -1,6 +1,6 @@
 {
   "name": "dsh-orac",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "license": "MIT",
   "description": "Run MiniMax Code (mcode acp) as a native DSH model route and mirror its conversations into DSH workspaces.",

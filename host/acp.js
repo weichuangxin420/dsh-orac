@@ -27,6 +27,7 @@ export class AcpError extends Error {
 export class AcpClient {
   #options;
   #child = null;
+  #generation = 0;
   #buffer = '';
   #nextId = 1;
   #pending = new Map();
@@ -60,9 +61,15 @@ export class AcpClient {
     return this.#child?.pid ?? null;
   }
 
+  /** Monotonic counter of child spawns; a change means every session is gone. */
+  get generation() {
+    return this.#generation;
+  }
+
   /** Spawn the child process if it is not running. */
   start() {
     if (this.running) return;
+    this.#generation += 1;
     this.#stopping = false;
     this.#buffer = '';
     const child = spawn(this.#options.command, this.#options.arguments ?? ['acp'], {

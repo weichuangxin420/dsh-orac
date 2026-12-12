@@ -217,7 +217,7 @@ export function apply(ctx, config = {}) {
     requestBody: 'buffered',
     fetch: () => Promise.resolve(Response.json({
       ok: true,
-      version: '0.3.0',
+      version: '0.3.1',
       provider: PROVIDER,
       sessionRoot,
       watching,

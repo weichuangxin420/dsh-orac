@@ -5,8 +5,10 @@ import { PROVIDER, createAdapter, friendlyFailure } from '../host/adapter.js';
 
 function fakeAcp(handlers = {}) {
   let created = 0;
-  return {
+  const acp = {
     calls: [],
+    generation: 1,
+    resumptions: 0,
     initialize: async () => ({ agentInfo: { name: 'minimax-code' } }),
     listSessions: async () => ({ sessions: [] }),
     newSession: async (params) => {
@@ -33,7 +35,11 @@ function fakeAcp(handlers = {}) {
         },
       };
     },
-    resumeSession: async () => { throw new Error('not stored'); },
+    resumeSession: async () => {
+      acp.resumptions += 1;
+      if (handlers.resume === false) throw new Error('not stored');
+      return { sessionId: 'mvs_1' };
+    },
     closeSession: async () => ({}),
     setModel: async (...args) => { handlers.setModel?.(...args); return {}; },
     setConfigOption: async (...args) => { handlers.setConfigOption?.(...args); return {}; },
@@ -41,6 +47,7 @@ function fakeAcp(handlers = {}) {
     prompt: async (params) => handlers.prompt(params),
     stop: () => {},
   };
+  return acp;
 }
 
 function fakeStore() {
@@ -217,6 +224,43 @@ test('forwards image attachments, and accepts an attachment-only turn', async ()
   assert.equal(forwarded[0].text, 'what is this?');
   assert.match(forwarded[1].text, /file attachment/u);
   assert.equal(forwarded[2].type, 'image');
+});
+
+test('keeps the question when many images fill the prompt budget', async () => {
+  let forwarded = null;
+  const acp = fakeAcp({
+    prompt: async ({ blocks }) => { forwarded = blocks; return { stopReason: 'end_turn' }; },
+  });
+  const adapter = createAdapter({ acp, store: fakeStore() });
+  const images = Array.from({ length: 12 }, (_, index) => ({
+    type: 'image', mediaType: 'image/png', data: 'aW1n' + String(index),
+  }));
+  await collect(adapter.stream(request({
+    messages: [{ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'compare these' }, ...images] }],
+  })));
+  assert.equal(forwarded[0].type, 'text');
+  assert.equal(forwarded[0].text, 'compare these');
+  assert.equal(forwarded.length, 8);
+  assert.equal(forwarded.filter((block) => block.type === 'image').length, 7);
+  assert.equal(forwarded[7].data, 'aW1n11');
+});
+
+test('resumes a stored conversation once per ACP child process', async () => {
+  const prompts = [];
+  const acp = fakeAcp({
+    prompt: async ({ blocks }) => { prompts.push(blocks); return { stopReason: 'end_turn' }; },
+  });
+  const store = fakeStore();
+  store.mirrors['dsh-9'] = { mcodeSessionId: 'mvs_9', dshSessionId: 'dsh-9', cwd: '/tmp', live: true };
+  const adapter = createAdapter({ acp, store });
+  await collect(adapter.stream(request({ sessionId: 'dsh-9' })));
+  await collect(adapter.stream(request({ sessionId: 'dsh-9' })));
+  assert.equal(acp.resumptions, 1, 'the second turn reuses the attached session');
+  assert.equal(prompts.length, 2);
+
+  acp.generation = 2; // the CLI restarted, so the session has to be resumed again
+  await collect(adapter.stream(request({ sessionId: 'dsh-9' })));
+  assert.equal(acp.resumptions, 2);
 });
 
 test('friendlyFailure adds guidance for an exhausted MiniMax balance', () => {

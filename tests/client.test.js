@@ -139,6 +139,26 @@ test('startMiniMax falls back to the known model when the catalog is unavailable
   assert.equal(selected[0].model, 'minimax/MiniMax-M3.1-Flash');
 });
 
+test('startMiniMax honors the model the dialog picked, and ignores an unknown one', async () => {
+  const { plugin } = loadPlugin();
+  const { ctx, remote } = makeContext();
+  const selected = [];
+  remote.session.modelCatalog = async () => ({
+    ok: true,
+    value: {
+      groups: [{
+        id: 'minimax-code',
+        models: [{ id: 'minimax/MiniMax-M3.1-Flash' }, { id: 'minimax/MiniMax-M4' }],
+      }],
+    },
+  });
+  remote.session.selectModel = async (request) => { selected.push(request); return { ok: true, value: {} }; };
+  await plugin.createActions(ctx).startMiniMax('ws-1', 'minimax/MiniMax-M4');
+  assert.equal(selected[0].model, 'minimax/MiniMax-M4');
+  await plugin.createActions(ctx).startMiniMax('ws-1', 'minimax/does-not-exist');
+  assert.equal(selected[1].model, 'minimax/MiniMax-M3.1-Flash');
+});
+
 test('startMiniMax surfaces a refused creation and opens nothing', async () => {
   const { plugin } = loadPlugin();
   const { ctx, sessions, remote } = makeContext();

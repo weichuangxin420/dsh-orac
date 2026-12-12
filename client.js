@@ -31,6 +31,8 @@ window.__ModuleLoader__.load({
       nativeBody: 'Runs on the model configured in this DSH, with DSH tools and permissions.',
       minimaxTitle: 'MiniMax Code',
       minimaxBody: 'Runs MiniMax Code (mcode) in its own process, on the minimax-code model route.',
+      modelLabel: 'MiniMax model',
+      modelLoading: 'Loading models…',
       workspace: 'Workspace',
       noWorkspace: 'No workspace yet',
       cancel: 'Cancel',
@@ -62,6 +64,8 @@ window.__ModuleLoader__.load({
       nativeBody: '使用 DSH 里配置的模型，工具与权限都由 DSH 提供。',
       minimaxTitle: 'MiniMax Code',
       minimaxBody: '由 MiniMax Code（mcode）在自己的进程里运行，走 minimax-code 模型路由。',
+      modelLabel: 'MiniMax 模型',
+      modelLoading: '正在读取模型…',
       workspace: '工作区',
       noWorkspace: '还没有工作区',
       cancel: '取消',
@@ -129,16 +133,26 @@ window.__ModuleLoader__.load({
      */
     function createActions(ctx) {
       /** First routable model of the `minimax-code` route, else the known fallback. */
-      async function resolveModel() {
+      /** Models the `minimax-code` route advertises, in catalog order. */
+      async function listModels() {
         try {
           const response = await ctx.remote.session.modelCatalog();
           if (response && response.ok) {
             const group = (response.value.groups || []).find(entry => entry.id === provider);
-            const model = group && group.models && group.models[0] && group.models[0].id;
-            if (model) return model;
+            const models = (group && group.models ? group.models : [])
+              .filter(entry => entry && typeof entry.id === 'string' && entry.id.length > 0)
+              .map(entry => ({ id: entry.id, label: entry.label || entry.name || entry.id }));
+            if (models.length > 0) return models;
           }
         } catch { /* the fallback keeps the dialog usable while the route warms up */ }
-        return fallbackModel;
+        return [{ id: fallbackModel, label: fallbackModel }];
+      }
+
+      async function resolveModel(preferred) {
+        const models = await listModels();
+        const wanted = typeof preferred === 'string' ? preferred : '';
+        if (wanted && models.some(entry => entry.id === wanted)) return wanted;
+        return models[0].id;
       }
 
       /** Start a DSH-native conversation in the chosen workspace. */
@@ -148,11 +162,11 @@ window.__ModuleLoader__.load({
       }
 
       /** Start a conversation bound to the `minimax-code` model route. */
-      async function startMiniMax(workspaceId) {
+      async function startMiniMax(workspaceId, preferredModel) {
         const created = await ctx.remote.session.create(workspaceId ? { workspaceId } : {});
         if (!created || !created.ok) throw new Error(describe(created));
         const sessionId = created.value.sessionId;
-        const model = await resolveModel();
+        const model = await resolveModel(preferredModel);
         const selected = await ctx.remote.session.selectModel({ sessionId, provider, model });
         if (!selected || !selected.ok) {
           // A Session that cannot take the route would be a dead row in the
@@ -165,7 +179,7 @@ window.__ModuleLoader__.load({
         return sessionId;
       }
 
-      return { resolveModel, startNative, startMiniMax };
+      return { listModels, resolveModel, startNative, startMiniMax };
     }
 
     /** One camel-case failure line for the dialog's error row. */
@@ -215,6 +229,8 @@ window.__ModuleLoader__.load({
       const [pickedId, setPickedId] = useState('');
       const [busy, setBusy] = useState('');
       const [error, setError] = useState('');
+      const [models, setModels] = useState(null);
+      const [modelId, setModelId] = useState(readStoredModel);
       const first = useRef(null);
 
       const ordered = workspaces.slice().sort((left, right) => String(right.updatedAt || '').localeCompare(String(left.updatedAt || '')));
@@ -236,6 +252,15 @@ window.__ModuleLoader__.load({
         setBusy('');
         if (pendingWorkspaceId) setPickedId(pendingWorkspaceId);
         if (first.current && typeof first.current.focus === 'function') first.current.focus();
+        let alive = true;
+        actions.listModels()
+          .then((list) => {
+            if (!alive) return;
+            setModels(list);
+            setModelId(current => (list.some(entry => entry.id === current) ? current : list[0].id));
+          })
+          .catch(() => { if (alive) setModels([]); });
+        return () => { alive = false; };
       }, [open]);
 
       if (!open) return null;
@@ -246,7 +271,7 @@ window.__ModuleLoader__.load({
         setError('');
         try {
           if (kind === 'native') actions.startNative(workspaceId);
-          else await actions.startMiniMax(workspaceId);
+          else await actions.startMiniMax(workspaceId, modelId);
           setOpen(false);
         } catch (failure) {
           setError(failure instanceof Error ? failure.message : String(failure));
@@ -296,6 +321,15 @@ window.__ModuleLoader__.load({
             h('svg', { width: 18, height: 18, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
               h('path', { d: 'M3 6.5 8 3.5l5 3v6h-3.2v-3.4H6.2V12.5H3z', stroke: 'currentColor', strokeWidth: 1.3, strokeLinejoin: 'round' }))),
           card('minimax', t('minimaxTitle'), t('minimaxBody'), h(Mark, { size: 18 }))),
+        models !== null && models.length > 1 ? h('label', { className: 'dshmc-field dshmc-field-model' },
+          h('span', { className: 'dshmc-field-label' }, t('modelLabel')),
+          h('select', {
+            className: 'dshmc-select',
+            value: modelId,
+            disabled: busy !== '',
+            onChange: (event) => { setModelId(event.target.value); storeModel(event.target.value); },
+          }, models.map(entry => h('option', { key: entry.id, value: entry.id }, entry.label)))) : null,
+        models === null ? h('div', { className: 'dshmc-note' }, t('modelLoading')) : null,
         error ? h('div', { className: 'dshmc-error', role: 'alert' }, `${t('failed')} — ${error}`) : null,
         h('div', { className: 'dshmc-dialog-foot' },
           h('button', { type: 'button', className: 'dshmc-secondary', onClick: () => setOpen(false) }, t('cancel')))));
@@ -330,6 +364,12 @@ window.__ModuleLoader__.load({
         return () => { alive = false; };
       }, [tick]);
 
+      // The mirror pass runs on its own clock, so the card follows it.
+      useEffect(() => {
+        const timer = setInterval(() => setTick(value => value + 1), 5000);
+        return () => clearInterval(timer);
+      }, []);
+
       const row = (label, value) => h('div', { className: 'dshmc-status-row' },
         h('span', { className: 'dshmc-status-label' }, label),
         h('span', { className: 'dshmc-status-value' }, value));
@@ -355,6 +395,17 @@ window.__ModuleLoader__.load({
             ? `${when} · +${String(sync.imported)} / ~${String(sync.updated)} / ${String(sync.failed)} failed`
             : when),
           data.error ? row(t('statusError'), String(data.error)) : null) : null);
+    }
+
+    const MODEL_KEY = 'dsh-orac:model';
+
+    /** Last MiniMax model the operator picked, if any. */
+    function readStoredModel() {
+      try { return window.localStorage.getItem(MODEL_KEY) || ''; } catch { return ''; }
+    }
+
+    function storeModel(modelId) {
+      try { window.localStorage.setItem(MODEL_KEY, modelId); } catch { /* private mode */ }
     }
 
     /** The row mark for one Session whose durable selection is the MiniMax route. */
