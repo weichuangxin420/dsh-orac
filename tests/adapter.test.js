@@ -174,6 +174,26 @@ test('auxiliary requests fail clearly when the default route is this provider', 
 });
 
 
+test('forwards the operator text, not the context notice appended after it', async () => {
+  let forwarded = null;
+  const acp = fakeAcp({
+    prompt: async ({ blocks }) => { forwarded = blocks; return { stopReason: 'end_turn' }; },
+  });
+  const adapter = createAdapter({ acp, store: fakeStore() });
+  const notice = 'Time sampled while preparing turn 2, step 1: 2026-12-12T16:22:34+08:00[Asia/Shanghai]\n'
+    + 'Browser time zone for this request: Asia/Shanghai. Interpret otherwise-unqualified dates and times in this zone.\n'
+    + 'Elapsed since the preceding model-visible message: 1h 55m 16s.';
+  const messages = [
+    { role: 'user', content: [{ type: 'text', text: 'real question' }], source: { kind: 'user' } },
+    // A durable context contribution carries its own source kind.
+    { role: 'user', content: [{ type: 'text', text: notice }], source: { kind: 'time-context', form: 'snapshot', sections: [] } },
+    // The same notice without a source still must not become the prompt.
+    { role: 'user', content: [{ type: 'text', text: notice }] },
+  ];
+  await collect(adapter.stream(request({ messages })));
+  assert.deepEqual(forwarded, [{ type: 'text', text: 'real question' }]);
+});
+
 test('friendlyFailure adds guidance for an exhausted MiniMax balance', () => {
   const text = friendlyFailure('Internal error: MiniMax Code Runtime failed: insufficient balance (1008)');
   assert.match(text, /^Internal error: MiniMax Code Runtime failed: insufficient balance \(1008\)/);

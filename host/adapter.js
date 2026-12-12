@@ -456,6 +456,10 @@ function promptBlocks(messages) {
   const candidates = [];
   for (const message of messages) {
     if (message?.role !== 'user') continue;
+    // Context contributions (time sampling, injected notices) are durable user
+    // events too, but they are not something the operator typed.
+    const kind = message?.source?.kind;
+    if (typeof kind === 'string' && kind !== 'user') continue;
     const content = Array.isArray(message.content) ? message.content : [];
     const parts = [];
     for (const block of content) {

@@ -93,3 +93,13 @@ test('turnsFromRows marks failed tool results', () => {
   assert.equal(turn.tools[0].isError, true);
   assert.equal(turn.tools[0].status, 'failed');
 });
+
+
+test('cleanUserText strips the harness context notice', () => {
+  const text = '<system-reminder>\n<agent-context>\n  date: Sat Dec 12 2026 16:22 GMT+0800\n</agent-context>\n</system-reminder>\n\n'
+    + 'Time sampled while preparing turn 4, step 1: 2026-12-12T16:22:34+08:00[Asia/Shanghai]\n'
+    + 'Browser time zone for this request: Asia/Shanghai. Interpret otherwise-unqualified dates and times in this zone.\n'
+    + 'Elapsed since the preceding model-visible message: 1h 55m 16s.';
+  assert.equal(cleanUserText(text), '');
+  assert.equal(cleanUserText('real question\n' + text), 'real question');
+});

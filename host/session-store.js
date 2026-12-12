@@ -114,6 +114,10 @@ export function cleanUserText(text) {
   return String(text ?? '')
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/gu, '')
     .replace(/^\s*<agent-context>[\s\S]*?<\/agent-context>\s*/gu, '')
+    // Context notices the harness appends as their own user message.
+    .replace(/^Time sampled while preparing turn[^\n]*\n?/gmu, '')
+    .replace(/^Browser time zone for this request:[^\n]*\n?/gmu, '')
+    .replace(/^Elapsed since the preceding model-visible message:[^\n]*$/gmu, '')
     .trim();
 }
 
