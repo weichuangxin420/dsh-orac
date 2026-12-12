@@ -308,6 +308,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale', 'uiWorkspace', 'remote', 'sessions'],
       createActions,
       apply(ctx) {
+        ctx.effect(() => ctx.locale.register(ns, { en, zh }));
         const t = ctx.locale.bind(ns);
         const asked = new Set();
         const refresh = (sessionId) => {
@@ -315,7 +316,6 @@ window.__ModuleLoader__.load({
           asked.add(sessionId);
           void ctx.sessions.refreshProjections(sessionId).catch(() => { asked.delete(sessionId); });
         };
-        ctx.effect(() => ctx.locale.register(ns, { en, zh }));
         const actions = createActions(ctx);
 
         ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
