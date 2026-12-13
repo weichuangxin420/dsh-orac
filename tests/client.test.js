@@ -834,3 +834,45 @@ test('model switcher filters models per agent, narrows Codex by bound host, hide
   effectCleanups.forEach(fn => fn());
   assert.strictEqual(resolver.directoryFor, originalDirectoryFor);
 });
+
+test('AgentDockPill renders VPS Codex quota chips and hover reset tooltip after desktop mode', () => {
+  const futureReset = Math.floor(Date.now() / 1000) + 7200;
+  const snap = {
+    ok: true,
+    active: false,
+    turns: {},
+    approvals: {},
+    meta: {
+      codex: {
+        alias: 'codex-vps',
+        model: 'gpt-6.3-astra',
+        effort: 'max',
+        native: true,
+        rateLimits: {
+          primary: { usedPercent: 18, windowDurationMins: 300, resetsAt: futureReset },
+          secondary: { usedPercent: 36, windowDurationMins: 10080, resetsAt: futureReset + 86400 * 3 },
+        },
+      },
+    },
+  };
+  let callIndex = 0;
+  const react = {
+    ...React,
+    useState(initial) {
+      callIndex += 1;
+      if (callIndex === 1) return [{ snap, streaming: true }, () => {}];
+      return [typeof initial === 'function' ? initial() : initial, () => {}];
+    },
+  };
+  const { plugin } = loadPlugin(defaultFetch().fetch, { react });
+  const { ctx, calls } = makeContext();
+  plugin.apply(ctx);
+  const [, , renderDock] = calls.find(([kind, opts]) => kind === 'register' && opts.name === 'conversation.composer.dock');
+  const useSessions = fn => fn({ byId: { 's-cx': { projectionValues: { modelSelection: { lastUsed: { provider: 'codex-bridge' } } } } } });
+  const rendered = renderDock({ sessionId: 's-cx', useSessions });
+  const text = collectText(rendered);
+  assert.match(text, /codex-vps · gpt-6\.3-astra · max · t:codexNative/);
+  assert.match(text, /5h 82%/);
+  assert.match(text, /7d 64%/);
+  assert.match(text, /t:codexQuotaReset:/);
+});

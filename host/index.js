@@ -23,7 +23,7 @@ import { registerCodex } from './codex.js';
 import { registerCustomAcpAgents } from './custom-acp.js';
 import { unifiedDiff } from './diff.js';
 import { mirrorSessions } from './importer.js';
-import { ANTIGRAVITY, CLAUDE_CODE, CODEX, CODEX_CLI, registerPicker } from './route.js';
+import { ANTIGRAVITY, CLAUDE_CODE, CODEX, CODEX_CLI, isFullAccessPreset, registerPicker } from './route.js';
 import { defaultSessionRoot } from './session-store.js';
 import { PluginStore } from './store.js';
 import { modelSelectionEvent, renderTurns, titleEvent, titleFor } from './turns.js';
@@ -126,7 +126,9 @@ export function apply(ctx, config = {}) {
       const targetPath = diffItem?.path ?? call.locations?.[0]?.path ?? call.rawInput?.path ?? call.rawInput?.file_path;
       const diff = diffItem ? unifiedDiff(diffItem.oldText, diffItem.newText, { path: targetPath }) : null;
       let approved = false;
-      if (agent && approval && allow && !active?.signal?.aborted) {
+      if (agent && allow && !active?.signal?.aborted && isFullAccessPreset(ctx, agent)) {
+        approved = true;
+      } else if (agent && approval && allow && !active?.signal?.aborted) {
         const workdir = agent.session.header.cwd;
         const callId = call.toolCallId || ('mcode-' + randomUUID().slice(0, 8));
         const toolName = call.title || call.name || 'MiniMax Code';
@@ -367,6 +369,12 @@ export function apply(ctx, config = {}) {
     codexService = child.codexBridgeSessions;
     registerCodex(child, { activity });
     codexStatus = () => ({ available: true, connections: child.codexBridgeSessions.profiles().length });
+    if (typeof child.codexBridgeSessions.onMetaChange === 'function') {
+      child.effect(() => child.codexBridgeSessions.onMetaChange((detail) => {
+        if (detail?.sessionId) activity.notify(detail.sessionId);
+        else activity.notifyAll();
+      }));
+    }
     child.effect(() => () => {
       codexStatus = () => ({ available: false, connections: 0 });
       codexService = null;

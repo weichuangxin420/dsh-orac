@@ -40,11 +40,43 @@ function buildApprovalDiff(item) {
   return unifiedDiff(item.change.before, item.change.after, { path: item.path });
 }
 
+/**
+ * Whether the operator explicitly selected DSH's `danger-full-access` permission
+ * preset for this session. Under that preset DSH sets `approval/policy: "never"`
+ * (which causes `approval.request()` to reject deterministically in 1 ms because
+ * native DSH tools skip approval prompts under full access). Honoring the preset
+ * here lets ORAC tools run without hitting that auto-reject, while keeping
+ * non-full-access `never` sessions (such as headless CI) strictly fail-closed.
+ */
+export function isFullAccessPreset(ctx, agent) {
+  const session = agent?.session;
+  if (!session) return false;
+  const presets = ctx.get?.('permissionPresets');
+  if (typeof presets?.current === 'function') {
+    try {
+      return presets.current(session) === 'danger-full-access';
+    } catch { /* fall through to event fold */ }
+  }
+  if (typeof session.snapshotEvents !== 'function') return false;
+  let preset = null;
+  let sandbox = null;
+  for (const event of session.snapshotEvents()) {
+    if (event?.type === 'permission/preset' && typeof event.data?.preset === 'string') {
+      preset = event.data.preset;
+    } else if (event?.type === 'sandbox/mode' && typeof event.data?.mode === 'string') {
+      sandbox = event.data.mode;
+    }
+  }
+  return preset === 'danger-full-access' && sandbox === 'danger-full-access';
+}
+
 function interactions(ctx, agent, name, activity) {
   return {
     async approve(item, signal) {
+      if (signal.aborted) return false;
+      if (isFullAccessPreset(ctx, agent)) return true;
       const approval = ctx.get('approval');
-      if (!approval || signal.aborted) return false;
+      if (!approval) return false;
       const diff = buildApprovalDiff(item);
       const diffText = diff?.text;
       const workdir = item.workdir || agent.session.header.cwd;

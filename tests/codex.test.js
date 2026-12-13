@@ -287,3 +287,38 @@ test('forwards DSH durable ImageAttachmentRef screenshots as base64 data URLs to
     name: 'status.png',
   }]);
 });
+
+test('honors DSH danger-full-access session preset without triggering never-policy auto-reject, while keeping non-full-access never fail-closed', async () => {
+  const results = [];
+  let approvalCalls = 0;
+  const f = fixture(async (input, { emit, approve }) => {
+    results.push(await approve({ id: 'cmd-1', name: 'native_command', command: 'rg foo' }, input.signal));
+    emit({ type: 'text', id: 'm1', text: 'ok', complete: true });
+  });
+  f.services.approval = {
+    request: async () => { approvalCalls += 1; return 'rejected'; },
+  };
+  const msg = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'read' }] };
+
+  // 1. Headless `approval/policy: never` WITHOUT danger-full-access stays strictly fail-closed.
+  f.events.push({ type: 'permission/preset', data: { preset: 'workspace-write' } });
+  f.events.push({ type: 'sandbox/mode', data: { mode: 'workspace-write' } });
+  f.events.push({ type: 'approval/policy', data: { policy: 'never' } });
+  await Array.fromAsync(f.ctx.adapter.stream({ sessionId: 's1', model: 'codex', messages: [msg] }));
+  assert.equal(results.at(-1), false);
+  assert.equal(approvalCalls, 1);
+
+  // 2. Switching the session to DSH's `danger-full-access` preset allows tools without calling approval.request.
+  f.events.push({ type: 'permission/preset', data: { preset: 'danger-full-access' } });
+  f.events.push({ type: 'sandbox/mode', data: { mode: 'danger-full-access' } });
+  f.events.push({ type: 'approval/policy', data: { policy: 'never' } });
+  await Array.fromAsync(f.ctx.adapter.stream({ sessionId: 's1', model: 'codex', messages: [msg] }));
+  assert.equal(results.at(-1), true);
+  assert.equal(approvalCalls, 1, 'danger-full-access must not hit approval.request auto-reject');
+
+  // 3. Explicit permissionPresets service takes precedence when mounted.
+  f.services.permissionPresets = { current: () => 'workspace-write' };
+  await Array.fromAsync(f.ctx.adapter.stream({ sessionId: 's1', model: 'codex', messages: [msg] }));
+  assert.equal(results.at(-1), false);
+  assert.equal(approvalCalls, 2);
+});

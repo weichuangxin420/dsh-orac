@@ -44,6 +44,10 @@ export function createActivityStore({ directory }) {
     }
   }
 
+  function emitAll() {
+    for (const sessionId of [...subscribers.keys()]) emitChange(sessionId);
+  }
+
   function subscribe(sessionId, listener) {
     if (!sessionId || typeof listener !== 'function') return () => {};
     let set = subscribers.get(sessionId);
@@ -266,6 +270,7 @@ export function createActivityStore({ directory }) {
     setApproval,
     subscribe,
     notify: emitChange,
+    notifyAll: emitAll,
     snapshot,
     removeSession,
     prune,

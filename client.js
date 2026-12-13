@@ -42,6 +42,15 @@ window.__ModuleLoader__.load({
       codexNative: 'Desktop',
       codexTools: 'Bridge tools',
       codexUnavailable: 'Unavailable',
+      codexQuotaTitle: 'Codex quota',
+      codexQuotaPrimary: '5h',
+      codexQuotaPrimaryLong: '5-hour window',
+      codexQuotaSecondary: '7d',
+      codexQuotaSecondaryLong: 'Weekly window',
+      codexQuotaLeft: 'Remaining',
+      codexQuotaReset: 'Resets',
+      codexQuotaUnlimited: 'Unlimited',
+      codexQuotaCredits: 'Credits',
       agySession: 'Antigravity CLI conversation',
       agyBody: 'Use your local Antigravity CLI and its workspace tools.',
       agyMissing: 'Install agy or set antigravityCommand in ORAC.',
@@ -144,6 +153,15 @@ window.__ModuleLoader__.load({
       codexNative: '桌面执行',
       codexTools: '桥接工具',
       codexUnavailable: '暂不可用',
+      codexQuotaTitle: 'Codex 额度',
+      codexQuotaPrimary: '5h',
+      codexQuotaPrimaryLong: '5 小时额度',
+      codexQuotaSecondary: '周',
+      codexQuotaSecondaryLong: '周额度',
+      codexQuotaLeft: '剩余',
+      codexQuotaReset: '重置于',
+      codexQuotaUnlimited: '无限额度',
+      codexQuotaCredits: '积分余额',
       agySession: 'Antigravity CLI 会话',
       agyBody: '使用本机 Antigravity CLI，在当前工作区调用工具。',
       agyMissing: '请安装 agy，或在 ORAC 中设置 antigravityCommand。',
@@ -1219,7 +1237,77 @@ window.__ModuleLoader__.load({
         detail.diff ? h(DiffBlock, { diff: detail.diff }) : null);
     }
 
-    /** Subtle composer dock pill showing ORAC agent identity, Codex connection, or ACP mode switch. */
+    function formatQuotaDuration(mins, isZh, fallbackShort, fallbackLong) {
+      if (!Number.isFinite(mins) || mins <= 0) return { shortLabel: fallbackShort, longLabel: fallbackLong };
+      if (mins >= 10000 && mins <= 10200) return { shortLabel: isZh ? '周' : '7d', longLabel: isZh ? '周额度' : 'Weekly window' };
+      if (mins >= 1440 && mins % 1440 === 0) {
+        const d = Math.round(mins / 1440);
+        return { shortLabel: `${d}d`, longLabel: isZh ? `${d} 天额度` : `${d}-day window` };
+      }
+      if (mins >= 60) {
+        const h = Math.round(mins / 60);
+        return { shortLabel: `${h}h`, longLabel: isZh ? `${h} 小时额度` : `${h}-hour window` };
+      }
+      return { shortLabel: `${Math.round(mins)}m`, longLabel: isZh ? `${Math.round(mins)} 分钟额度` : `${Math.round(mins)}-min window` };
+    }
+
+    function formatQuotaReset(resetsAt, isZh, nowMs = Date.now()) {
+      const num = Number(resetsAt);
+      if (!Number.isFinite(num) || num <= 0) return '';
+      const targetMs = num > 1e12 ? num : num * 1000;
+      const dt = new Date(targetMs);
+      if (Number.isNaN(dt.getTime())) return '';
+      const now = new Date(nowMs);
+      const pad = n => String(n).padStart(2, '0');
+      const hhmm = `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+      const sameDay = dt.getFullYear() === now.getFullYear()
+        && dt.getMonth() === now.getMonth()
+        && dt.getDate() === now.getDate();
+      const clock = sameDay ? hhmm : `${pad(dt.getMonth() + 1)}/${pad(dt.getDate())} ${hhmm}`;
+      const diffMins = Math.round((targetMs - nowMs) / 60_000);
+      if (diffMins <= 0) return clock;
+      if (diffMins < 60) return isZh ? `${clock}（${diffMins}分钟后）` : `${clock} (${diffMins}m)`;
+      const hours = Math.floor(diffMins / 60);
+      const mins = diffMins % 60;
+      if (hours < 24) {
+        const rel = mins > 0
+          ? (isZh ? `${hours}小时${mins}分后` : `${hours}h ${mins}m`)
+          : (isZh ? `${hours}小时后` : `${hours}h`);
+        return isZh ? `${clock}（${rel}）` : `${clock} (${rel})`;
+      }
+      const days = Math.floor(hours / 24);
+      const remHours = hours % 24;
+      const rel = remHours > 0
+        ? (isZh ? `${days}天${remHours}小时后` : `${days}d ${remHours}h`)
+        : (isZh ? `${days}天后` : `${days}d`);
+      return isZh ? `${clock}（${rel}）` : `${clock} (${rel})`;
+    }
+
+    function buildCodexQuota(limits, t) {
+      if (!limits || typeof limits !== 'object') return null;
+      const isZh = t('codexQuotaReset') === '重置于';
+      const items = [];
+      const add = (key, entry, fallbackShort, fallbackLong) => {
+        if (!entry || typeof entry !== 'object') return;
+        const used = Number(entry.usedPercent);
+        if (!Number.isFinite(used)) return;
+        const remaining = Math.max(0, Math.min(100, Math.round(100 - used)));
+        const tone = remaining <= 10 ? 'high' : remaining <= 30 ? 'warn' : '';
+        const labels = formatQuotaDuration(entry.windowDurationMins, isZh, fallbackShort, fallbackLong);
+        const resetText = formatQuotaReset(entry.resetsAt, isZh);
+        items.push({ key, remaining, tone, shortLabel: labels.shortLabel, longLabel: labels.longLabel, resetText });
+      };
+      add('primary', limits.primary, t('codexQuotaPrimary'), t('codexQuotaPrimaryLong'));
+      add('secondary', limits.secondary, t('codexQuotaSecondary'), t('codexQuotaSecondaryLong'));
+      const unlimited = limits.credits?.unlimited === true;
+      const balance = limits.credits?.hasCredits && typeof limits.credits.balance === 'string' && limits.credits.balance
+        ? limits.credits.balance
+        : null;
+      if (!items.length && !unlimited && !balance) return null;
+      return { items, unlimited, balance };
+    }
+
+    /** Subtle composer dock pill showing ORAC agent identity, Codex connection & quota, or mode switch. */
     function AgentDockPill({ sessionId, useSessions, actions, t }) {
       const route = providerOf(useSessions, sessionId);
       const isOrac = isOracProvider(route);
@@ -1280,9 +1368,41 @@ window.__ModuleLoader__.load({
         const text = info
           ? [info.alias, info.model, info.effort, t(info.native ? 'codexNative' : 'codexTools')].filter(Boolean).join(' · ')
           : 'VPS Codex';
-        return h('span', { className: 'dshmc-pill', 'data-agent': 'codex', title: text },
+        const quota = buildCodexQuota(info?.rateLimits, t);
+        const quotaTitle = quota
+          ? [
+            ...quota.items.map(q => `${q.longLabel}: ${t('codexQuotaLeft')} ${q.remaining}%${q.resetText ? ` · ${t('codexQuotaReset')} ${q.resetText}` : ''}`),
+            quota.unlimited ? t('codexQuotaUnlimited') : null,
+            quota.balance ? `${t('codexQuotaCredits')}: ${quota.balance}` : null,
+          ].filter(Boolean).join('\n')
+          : '';
+        return h('span', { className: 'dshmc-pill', 'data-agent': 'codex' },
           h(CodexMark, { size: 13 }),
-          h('span', { className: 'dshmc-pill-name' }, text));
+          h('span', { className: 'dshmc-pill-name', title: text }, text),
+          quota ? h('span', {
+            className: 'dshmc-quota',
+            'data-codex-quota': '1',
+            tabIndex: 0,
+            'aria-label': quotaTitle,
+            title: quotaTitle,
+          },
+          h('span', { className: 'dshmc-quota-sep', 'aria-hidden': 'true' }, '·'),
+          quota.items.length > 0
+            ? quota.items.map((q, idx) => h(React.Fragment, { key: q.key },
+              idx > 0 ? h('span', { className: 'dshmc-quota-sep', 'aria-hidden': 'true' }, '·') : null,
+              h('span', { className: 'dshmc-quota-chip' + (q.tone ? ' is-' + q.tone : '') }, `${q.shortLabel} ${q.remaining}%`)))
+            : h('span', { className: 'dshmc-quota-chip' }, quota.unlimited ? t('codexQuotaUnlimited') : quota.balance),
+          h('span', { className: 'dshmc-quota-tip', role: 'tooltip' },
+            h('span', { className: 'dshmc-quota-tip-head' }, t('codexQuotaTitle')),
+            ...quota.items.map(q => h('span', { key: q.key, className: 'dshmc-quota-tip-row' },
+              h('span', { className: 'dshmc-quota-tip-top' },
+                h('span', { className: 'dshmc-quota-tip-label' }, q.longLabel),
+                h('span', { className: 'dshmc-quota-tip-val' + (q.tone ? ' is-' + q.tone : '') }, `${t('codexQuotaLeft')} ${q.remaining}%`)),
+              h('span', { className: 'dshmc-quota-tip-bar' },
+                h('span', { className: 'dshmc-quota-tip-fill' + (q.tone ? ' is-' + q.tone : ''), style: { width: q.remaining + '%' } })),
+              q.resetText ? h('span', { className: 'dshmc-quota-tip-reset' }, `${t('codexQuotaReset')}: ${q.resetText}`) : null)),
+            quota.unlimited ? h('span', { className: 'dshmc-quota-tip-reset' }, t('codexQuotaUnlimited')) : null,
+            quota.balance ? h('span', { className: 'dshmc-quota-tip-reset' }, `${t('codexQuotaCredits')}: ${quota.balance}`) : null)) : null);
       }
 
       return h('span', { className: 'dshmc-pill', 'data-agent': 'minimax' },
@@ -1472,8 +1592,8 @@ window.__ModuleLoader__.load({
 .dshmc-dialog-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .dshmc-secondary{height:32px;padding:0 14px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:transparent;color:var(--dsw-alias-label-secondary,#c8c8c8);font:inherit;font-size:13px;cursor:pointer}
 .dshmc-secondary:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.08))}
-.dshmc-tools{margin:6px 0 8px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.03));overflow:hidden}
-.dshmc-tools-toggle{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#c8c8c8);font:inherit;font-size:12px;cursor:pointer;text-align:left}
+.dshmc-tools{box-sizing:border-box;width:100%;max-width:var(--dsh-chat-content-width,100%);margin:6px auto 8px;border-radius:var(--dsw-radius-lg,10px);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.03));overflow:hidden}
+.dshmc-tools-toggle{box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:7px 10px;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#c8c8c8);font:inherit;font-size:12px;cursor:pointer;text-align:left}
 .dshmc-tools-toggle:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.05))}
 .dshmc-tools-icon{display:inline-flex;align-items:center;justify-content:center;color:#ffffff;background:transparent}
 .dshmc-tools-summary{font-weight:500;color:var(--dsw-alias-label-primary,#e6e6e6)}
@@ -1510,14 +1630,31 @@ window.__ModuleLoader__.load({
 .dshmc-approval{display:flex;flex-direction:column;gap:6px;margin-top:4px}
 .dshmc-approval-meta{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
 .dshmc-approval-cmd{margin:0;padding:6px 8px;border-radius:7px;background:rgba(0,0,0,.24);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all}
-.dshmc-pill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.05));color:var(--dsw-alias-label-secondary,#d0d0d0);font-size:11.5px;max-width:260px}
-.dshmc-pill-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dshmc-pill{position:relative;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.05));color:var(--dsw-alias-label-secondary,#d0d0d0);font-size:11.5px;max-width:min(560px,100%);overflow:visible}
+.dshmc-pill-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dshmc-pill-select{height:20px;padding:0 4px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary,#f2f2f2);font:inherit;font-size:11.5px;cursor:pointer}
-.dshmc-live{margin:0 0 6px;border-radius:10px;border:1px solid var(--dsw-alias-accent,rgba(76,141,255,.35));background:var(--dsw-alias-bg-layer-2,rgba(76,141,255,.07));overflow:hidden}
-.dshmc-live-bar{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:0;background:transparent;color:var(--dsw-alias-label-primary,#f2f2f2);font:inherit;font-size:12px;cursor:pointer;text-align:left}
+.dshmc-quota{position:relative;display:inline-flex;align-items:center;gap:5px;flex-shrink:0;cursor:default;outline:none}
+.dshmc-quota-sep{color:var(--dsw-alias-label-tertiary,#7a7a7a)}
+.dshmc-quota-chip{font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary,#e6e6e6);white-space:nowrap}
+.dshmc-quota-chip.is-warn,.dshmc-quota-tip-val.is-warn{color:#f6bc3b}
+.dshmc-quota-chip.is-high,.dshmc-quota-tip-val.is-high{color:#ef6957}
+.dshmc-quota-tip{position:absolute;bottom:calc(100% + 8px);right:0;min-width:224px;max-width:300px;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:var(--dsw-specific-menu,#1f2024);color:var(--dsw-alias-label-primary,#f2f2f2);box-shadow:var(--dsw-elevation-panel,0 12px 32px rgba(0,0,0,.45));opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .12s ease,transform .12s ease,visibility .12s ease;pointer-events:none;z-index:200;display:flex;flex-direction:column;gap:8px;text-align:left;white-space:normal}
+.dshmc-quota:hover .dshmc-quota-tip,.dshmc-quota:focus-within .dshmc-quota-tip{opacity:1;visibility:visible;transform:translateY(0)}
+.dshmc-quota-tip-head{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary,#f2f2f2)}
+.dshmc-quota-tip-row{display:flex;flex-direction:column;gap:4px}
+.dshmc-quota-tip-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px}
+.dshmc-quota-tip-label{color:var(--dsw-alias-label-secondary,#b8b8b8)}
+.dshmc-quota-tip-val{font-variant-numeric:tabular-nums;font-weight:600;color:#36b891}
+.dshmc-quota-tip-bar{display:block;width:100%;height:4px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden}
+.dshmc-quota-tip-fill{display:block;height:100%;border-radius:999px;background:#36b891}
+.dshmc-quota-tip-fill.is-warn{background:#f6bc3b}
+.dshmc-quota-tip-fill.is-high{background:#ef6957}
+.dshmc-quota-tip-reset{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#969696)}
+.dshmc-live{box-sizing:border-box;flex:none;width:calc(100% - 2 * var(--dsh-composer-side-clearance,0px));max-width:var(--dsh-composer-card-max-width,100%);margin:0 auto;border-radius:var(--dsw-radius-lg,10px);border:1px solid var(--dsw-alias-accent,rgba(76,141,255,.35));background:var(--dsw-alias-bg-layer-2,rgba(76,141,255,.07));overflow:hidden}
+.dshmc-live-bar{box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:7px 10px;border:0;background:transparent;color:var(--dsw-alias-label-primary,#f2f2f2);font:inherit;font-size:12px;cursor:pointer;text-align:left}
 .dshmc-live-bar:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.05))}
-.dshmc-live-title{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dshmc-live-path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--dsw-alias-label-secondary,#a8a8a8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:35%}
+.dshmc-live-title{min-width:0;flex:0 1 auto;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dshmc-live-path{min-width:0;flex:0 1 auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--dsw-alias-label-secondary,#a8a8a8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:35%}
 .dshmc-live-count{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8a8a);flex-shrink:0}
 @keyframes dshmcPulse{0%,100%{opacity:1}50%{opacity:.35}}
 .dshmc-pulse{animation:dshmcPulse 1.2s ease-in-out infinite}
