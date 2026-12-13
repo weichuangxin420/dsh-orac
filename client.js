@@ -1091,6 +1091,7 @@ window.__ModuleLoader__.load({
       const isOrac = isOracProvider(route);
       const activity = useOracActivity(sessionId, isOrac, route);
       const [expanded, setExpanded] = useState(false);
+      useEffect(() => { setExpanded(false); }, [sessionId]);
 
       if (!isOrac || !activity?.active) return null;
       const turnKey = activity.currentTurn != null
@@ -1150,7 +1151,7 @@ window.__ModuleLoader__.load({
       const isOrac = isOracProvider(route);
       const turnNumber = typeof turn === 'number' ? turn : turn?.turn;
       const activity = useOracActivity(sessionId, isOrac, `${String(turnNumber ?? '')}:${String(seq ?? '')}`);
-      const [expanded, setExpanded] = useState(false);
+      const [expanded, setExpanded] = useState(null);
 
       if (!isOrac || !turnNumber) return null;
       const bucket = activity?.turns?.[String(turnNumber)];
@@ -1167,7 +1168,7 @@ window.__ModuleLoader__.load({
           totalDel += tool.diff.removed || 0;
         }
       }
-      const open = expanded || runningCount > 0;
+      const open = expanded === null ? runningCount > 0 : expanded;
       const mark = agentMarkFor(route, 13);
 
       return h('div', { className: 'dshmc-tools', 'data-orac-turn': turnNumber },
@@ -1175,7 +1176,7 @@ window.__ModuleLoader__.load({
           type: 'button',
           className: 'dshmc-tools-toggle',
           'aria-expanded': open ? 'true' : 'false',
-          onClick: () => setExpanded(v => !v),
+          onClick: () => setExpanded(!open),
         },
         h('span', { className: 'dshmc-tools-icon' }, mark),
         h('span', { className: 'dshmc-tools-summary' }, `${tools.length} ${t('toolsSummary')}`),
@@ -1596,14 +1597,14 @@ window.__ModuleLoader__.load({
 .dshmc-dialog-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .dshmc-secondary{height:32px;padding:0 14px;border-radius:9px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.14));background:transparent;color:var(--dsw-alias-label-secondary,#c8c8c8);font:inherit;font-size:13px;cursor:pointer}
 .dshmc-secondary:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.08))}
-.dshmc-tools{box-sizing:border-box;width:100%;max-width:var(--dsh-chat-content-width,100%);margin:6px auto 8px;border-radius:var(--dsw-radius-lg,10px);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.03));overflow:hidden}
-.dshmc-tools-toggle{box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:7px 10px;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#c8c8c8);font:inherit;font-size:12px;cursor:pointer;text-align:left}
+.dshmc-tools{box-sizing:border-box;display:flex;flex-direction:column;width:100%;max-width:var(--dsh-chat-content-width,100%);margin:6px auto 8px;border-radius:var(--dsw-radius-lg,10px);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.03));overflow:hidden}
+.dshmc-tools-toggle{box-sizing:border-box;flex:none;display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:7px 10px;border:0;background:transparent;color:var(--dsw-alias-label-secondary,#c8c8c8);font:inherit;font-size:12px;cursor:pointer;text-align:left}
 .dshmc-tools-toggle:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.05))}
 .dshmc-tools-icon{display:inline-flex;align-items:center;justify-content:center;color:#ffffff;background:transparent}
 .dshmc-tools-summary{font-weight:500;color:var(--dsw-alias-label-primary,#e6e6e6)}
 .dshmc-tools-chev{margin-left:auto;color:var(--dsw-alias-label-tertiary,#8a8a8a)}
-.dshmc-tools-list{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px}
-.dshmc-tool-row{display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08));background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.18))}
+.dshmc-tools-list{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;max-height:min(420px,55vh);overflow-y:auto;overscroll-behavior:contain}
+.dshmc-tool-row{flex-shrink:0;display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08));background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.18))}
 .dshmc-tool-head{display:flex;align-items:center;gap:7px;min-width:0;font-size:12px}
 .dshmc-tool-dot{width:7px;height:7px;border-radius:50%;flex:0 0 7px;background:#4c8dff}
 .dshmc-tool-dot.is-completed{background:#36b891}
@@ -1654,8 +1655,9 @@ window.__ModuleLoader__.load({
 .dshmc-quota-tip-fill.is-warn{background:#f6bc3b}
 .dshmc-quota-tip-fill.is-high{background:#ef6957}
 .dshmc-quota-tip-reset{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-tertiary,#969696)}
-.dshmc-live{box-sizing:border-box;flex:none;width:calc(100% - 2 * var(--dsh-composer-side-clearance,0px));max-width:var(--dsh-composer-card-max-width,100%);margin:0 auto;border-radius:var(--dsw-radius-lg,10px);border:1px solid var(--dsw-alias-accent,rgba(76,141,255,.35));background:var(--dsw-alias-bg-layer-2,rgba(76,141,255,.07));overflow:hidden}
-.dshmc-live-bar{box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:7px 10px;border:0;background:transparent;color:var(--dsw-alias-label-primary,#f2f2f2);font:inherit;font-size:12px;cursor:pointer;text-align:left}
+.dshmc-live{box-sizing:border-box;flex:none;display:flex;flex-direction:column;width:calc(100% - 2 * var(--dsh-composer-side-clearance,0px));max-width:var(--dsh-composer-card-max-width,100%);max-height:min(340px,45vh);margin:0 auto;border-radius:var(--dsw-radius-lg,10px);border:1px solid var(--dsw-alias-accent,rgba(76,141,255,.35));background:var(--dsw-alias-bg-layer-2,rgba(76,141,255,.07));overflow:hidden}
+.dshmc-live .dshmc-tools-list{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain}
+.dshmc-live-bar{box-sizing:border-box;flex:none;display:flex;align-items:center;gap:8px;width:100%;min-width:0;padding:7px 10px;border:0;background:transparent;color:var(--dsw-alias-label-primary,#f2f2f2);font:inherit;font-size:12px;cursor:pointer;text-align:left}
 .dshmc-live-bar:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.05))}
 .dshmc-live-title{min-width:0;flex:0 1 auto;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dshmc-live-path{min-width:0;flex:0 1 auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--dsw-alias-label-secondary,#a8a8a8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:35%}

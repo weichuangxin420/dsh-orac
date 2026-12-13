@@ -878,3 +878,54 @@ test('AgentDockPill renders VPS Codex quota chips and hover reset tooltip after 
   assert.match(text, /7d 64%/);
   assert.match(text, /t:codexQuotaReset:/);
 });
+
+test('TurnToolCards allows collapsing even while a tool is actively running', () => {
+  const snap = {
+    ok: true,
+    active: true,
+    currentTurn: 1,
+    turns: {
+      1: {
+        status: 'running',
+        tools: [
+          { id: 't1', name: 'mcp:fetch_file', status: 'completed' },
+          { id: 't2', name: 'mcp:fetch_file', status: 'running' },
+        ],
+      },
+    },
+    approvals: {},
+    meta: {},
+  };
+  let expandedState = null;
+  let callIndex = 0;
+  const react = {
+    ...React,
+    useState(initial) {
+      callIndex += 1;
+      if (callIndex === 1) return [{ snap, streaming: true }, () => {}];
+      if (expandedState === null && initial !== null) expandedState = typeof initial === 'function' ? initial() : initial;
+      return [expandedState, next => { expandedState = typeof next === 'function' ? next(expandedState) : next; }];
+    },
+  };
+  const { plugin } = loadPlugin(defaultFetch().fetch, { react });
+  const { ctx, calls } = makeContext();
+  plugin.apply(ctx);
+  const [, , renderTail] = calls.find(([kind, opts]) => kind === 'register' && opts.name === 'conversation.chat.turnTail');
+  const useSessions = fn => fn({ byId: { 's-run': { projectionValues: { modelSelection: { lastUsed: { provider: 'codex-bridge' } } } } } });
+
+  // Initially auto-expanded while running.
+  callIndex = 0;
+  const first = renderTail({ turn: { turn: 1 }, seq: 1, sessionId: 's-run', useSessions });
+  const tree1 = first.type(first.props);
+  const btn1 = tree1.children[0];
+  assert.equal(btn1.props['aria-expanded'], 'true');
+  assert.ok(tree1.children[1], 'Tool list should be rendered while auto-expanded');
+
+  // Clicking toggle collapses even though runningCount > 0.
+  btn1.props.onClick();
+  assert.equal(expandedState, false);
+  callIndex = 0;
+  const tree2 = first.type(first.props);
+  assert.equal(tree2.children[0].props['aria-expanded'], 'false');
+  assert.equal(tree2.children[1], null, 'Tool list should collapse when clicked even while running');
+});
