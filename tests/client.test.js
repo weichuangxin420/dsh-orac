@@ -460,10 +460,10 @@ test('four agents stay isolated across creations and fallback marks', async () =
   assert.equal(titleFor(agyId), 't:agySession');
   assert.equal(titleFor(claudeId), 't:claudeSession');
   assert.equal(titleFor(codexCliId), 't:codexCliSession');
-  assert.equal(titleFor('native-other'), null);
+  assert.equal(titleFor('native-other'), 't:nativeTitle');
 });
 
-test('sidebar mark follows saved selection for MiniMax, Codex, Antigravity and clears for native', () => {
+test('sidebar mark follows saved selection for MiniMax, Codex, Antigravity and renders DSH mark for native', () => {
   const { plugin } = loadPlugin();
   const { ctx } = makeContext();
   let render;
@@ -485,7 +485,9 @@ test('sidebar mark follows saved selection for MiniMax, Codex, Antigravity and c
   modelSelection.next = { provider: 'minimax-code' };
   assert.equal(row.type(row.props).props.title, 't:minimaxSession');
   modelSelection.next = { provider: 'deepseek-account' };
-  assert.equal(row.type(row.props), null);
+  const nativeMark = row.type(row.props);
+  assert.equal(nativeMark.props.title, 't:nativeTitle');
+  assert.equal(nativeMark.props['data-agent'], 'dsh');
 });
 
 test('MiniMax and Antigravity model preferences use distinct localStorage keys', () => {

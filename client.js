@@ -1506,16 +1506,19 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (route === undefined) refresh(sessionId);
       }, [sessionId, route, refresh]);
-      if (!isOracProvider(route)) return null;
-      const title = route === codex ? t('codexSession')
-        : route === agy ? t('agySession')
-          : route === claude ? t('claudeSession')
-            : route === codexCli ? t('codexCliSession')
-              : typeof route === 'string' && route.startsWith('acp:') ? `${t('customAcpSession')} (${route.slice(4)})`
-                : t('minimaxSession');
-      const mark = agentMarkFor(route, 14);
+      const isOrac = isOracProvider(route);
+      const title = isOrac
+        ? (route === codex ? t('codexSession')
+          : route === agy ? t('agySession')
+            : route === claude ? t('claudeSession')
+              : route === codexCli ? t('codexCliSession')
+                : typeof route === 'string' && route.startsWith('acp:') ? `${t('customAcpSession')} (${route.slice(4)})`
+                  : t('minimaxSession'))
+        : t('nativeTitle');
+      const mark = isOrac ? agentMarkFor(route, 14) : h(DshMark, { size: 15 });
       return h('span', {
         className: 'dshmc-row-mark',
+        'data-agent': isOrac ? route : 'dsh',
         title, 'aria-label': title,
       }, mark);
     }
@@ -1534,6 +1537,7 @@ window.__ModuleLoader__.load({
 .dshmc-foot-wide{justify-content:flex-start}
 .dshmc-minimax-icon{display:block;object-fit:contain;filter:brightness(0) invert(1)}
 .dshmc-row-mark{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:#ffffff;background:transparent}
+:has(> [data-session-schedule-mark]) > .dshmc-row-mark{display:none}
 .dshmc-status{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-layer-2,#242426)}
 .dshmc-status-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .dshmc-status-title{font-size:13.5px;font-weight:600;color:var(--dsw-alias-label-primary,#f2f2f2)}
