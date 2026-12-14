@@ -340,9 +340,15 @@ async function nextStepEvent(turn) {
   return winner.result.done ? { kind: 'end' } : { kind: 'event', value: winner.result.value };
 }
 
+// Only a refusal that proves the turn did not consume the input may fall back
+// to a fresh turn. Timeouts and dropped transports could have delivered it.
+const DEFINITE_STEER_REFUSALS = new Set([
+  'not_running', 'steer_failed', 'turn_busy', 'codex_error',
+  'invalid_thread', 'invalid_message', 'invalid_request', 'invalid_policy', 'invalid_sandbox',
+]);
 function isUncertainSteerError(error) {
-  return error?.code === 'rpc_timeout' || error?.name === 'TimeoutError'
-    || /timed?\s*out|timeout/i.test(String(error?.message ?? ''));
+  if (error?.name === 'TimeoutError') return true;
+  return !DEFINITE_STEER_REFUSALS.has(error?.code);
 }
 
 /**

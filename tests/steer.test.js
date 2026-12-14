@@ -234,6 +234,27 @@ test('does not resend after an ambiguous steer timeout', async () => {
   assert.deepEqual(f.activityCalls.at(-1), ['finish', 's1', 1, 'error', 'CODEX_BRIDGE_ERROR']);
 });
 
+test('a dropped transport after the steer RPC is treated as ambiguous', async () => {
+  const f = fixture({
+    steers: [async () => { throw Object.assign(new Error('The connection is closed.'), { code: 'ssh_disconnected' }); }],
+  });
+  const first = collect(await f.stream([user('first')]));
+  await until(() => f.runs.length === 1);
+  f.runs[0].hooks.emit({ type: 'text', id: 'a1', text: 'part', complete: false });
+  await until(() => textOf(first.chunks) === 'part');
+  const steer = user('maybe sent', 'u-drop');
+  f.events.splice(steer);
+  await first.promise;
+
+  const second = collect(await f.stream([user('first'), assistant('part'), steer]));
+  await second.promise;
+  assert.equal(f.steered.length, 1);
+  assert.equal(f.runs.length, 1, 'a disconnected steer must not be re-sent as a new turn');
+  const finish = finishOf(second.chunks);
+  assert.equal(finish.reason.kind, 'error');
+  assert.match(finish.reason.failure.message, /connection is closed/);
+});
+
 test('does not yield for messages that carry images or files', async () => {
   const f = fixture();
   const first = collect(await f.stream([user('first')]));
