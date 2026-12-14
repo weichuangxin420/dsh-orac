@@ -350,7 +350,7 @@ function isUncertainSteerError(error) {
  * events (the harness still owns `user/message`) and wakes a paused remote
  * turn when the harness accepts a new next-step user message.
  */
-export function createSteerRegistry() {
+export function createSteerRegistry({ onTurnEnd } = {}) {
   const states = new Map();
   const stateFor = (sessionId, turnNumber) => {
     let state = states.get(sessionId);
@@ -367,10 +367,24 @@ export function createSteerRegistry() {
     return state;
   };
   const note = (sessionId, event) => {
-    if (typeof sessionId !== 'string' || !sessionId || event?.type !== 'agent/inbox/spliced') return;
+    if (typeof sessionId !== 'string' || !sessionId || !event) return;
+    const state = states.get(sessionId);
+    if (event.type === 'turn/end') {
+      // A step that yielded for steering and then ended without another step
+      // (cancelled pending steer or Stop) still has to close its activity turn.
+      const turn = state?.turn;
+      const yielded = turn?.yielded === true;
+      if (state) state.turn = null;
+      if (!yielded || turn.activityClosed) return;
+      turn.activityClosed = true;
+      const reason = event.data?.reason?.kind;
+      onTurnEnd?.(sessionId, state.turnNumber, reason === 'aborted' ? 'aborted' : reason === 'error' ? 'error' : 'completed');
+      return;
+    }
+    if (event.type !== 'agent/inbox/spliced') return;
     const data = event.data;
     if (!data || data.target !== 'next-step') return;
-    const turn = states.get(sessionId)?.turn;
+    const turn = state?.turn;
     if (!turn || !turn.steerable || turn.settled || turn.signal.aborted) return;
     const inserted = Array.isArray(data.inserted) ? data.inserted : [];
     if (!inserted.some(isSteerableUser)) return;
@@ -492,6 +506,7 @@ async function* streamSteerableTurn(ctx, request, lifetime, route, extra, regist
 
   let outcome = 'aborted';
   let yielded = false;
+  let lastTurn = null;
   try {
     for (;;) {
       let turn = state.turn;
@@ -514,6 +529,7 @@ async function* streamSteerableTurn(ctx, request, lifetime, route, extra, regist
         turn = startTurn(prompt);
         state.turn = turn;
       }
+      lastTurn = turn;
       if (pending.length && state.turn === turn) {
         // The harness claimed new user input while a remote turn is alive.
         if (steerable && !turn.settled && !turn.signal.aborted && pending.every(isSteerableUser)) {
@@ -536,6 +552,7 @@ async function* streamSteerableTurn(ctx, request, lifetime, route, extra, regist
       const result = yield* pump(turn);
       if (result === 'yielded') {
         yielded = true;
+        turn.yielded = true;
         yield { type: 'finish', reason: { kind: 'stop' } };
         return;
       }
@@ -556,7 +573,10 @@ async function* streamSteerableTurn(ctx, request, lifetime, route, extra, regist
     if (!(request.signal?.aborted || lifetime?.aborted)) outcome = 'error';
     throw error;
   } finally {
-    if (!yielded) await activity?.finishTurn(sessionId, turnNumber, outcome, route.errorCode);
+    if (!yielded) {
+      if (lastTurn) lastTurn.activityClosed = true;
+      await activity?.finishTurn(sessionId, turnNumber, outcome, route.errorCode);
+    }
   }
 }
 

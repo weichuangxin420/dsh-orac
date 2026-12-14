@@ -67,7 +67,9 @@ export function codexAdapter(ctx, lifetime, extra = {}, steer = createSteerRegis
 export function registerCodex(ctx, extra = {}) {
   const lifetime = new AbortController();
   ctx.effect(() => () => lifetime.abort());
-  const steer = createSteerRegistry();
+  const steer = createSteerRegistry({
+    onTurnEnd: (sessionId, turnNumber, status) => extra.activity?.finishTurn(sessionId, turnNumber, status, 'CODEX_BRIDGE_ERROR'),
+  });
   ctx.effect(() => () => steer.clear());
   // The harness persists the steering message in its own inbox and claims it
   // at the next step boundary. Watching the session log never mutates it.

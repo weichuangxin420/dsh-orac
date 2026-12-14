@@ -89,7 +89,7 @@ function fixture(options = {}) {
     const call = await ctx.adapter.prepareCall(CODEX, 'codex');
     return call.stream({ sessionId: 's1', model: 'codex', signal: controller.signal, messages });
   };
-  return { ctx, runs, steered, activityCalls, events, signal, stream, effects, agent };
+  return { ctx, runs, steered, activityCalls, events, signal, stream, effects, agent, listeners };
 }
 
 const textOf = chunks => chunks.filter(c => c.type === 'text-delta').map(c => c.text).join('');
@@ -365,6 +365,30 @@ test('a refused multi-message steer keeps the earlier texts when it becomes one 
   f.runs[0].resolve();
   await until(() => f.runs.length === 2);
   assert.equal(f.runs[1].input.text, 'one\n\ntwo');
+  f.runs[1].hooks.emit({ type: 'text', id: 'b1', text: 'ok', complete: true });
+  f.runs[1].resolve();
+  await second.promise;
+  assert.equal(textOf(second.chunks), 'ok');
+});
+
+test('a yielded step that never gets another step closes its activity turn on turn/end', async () => {
+  const f = fixture();
+  const first = collect(await f.stream([user('first')]));
+  await until(() => f.runs.length === 1);
+  f.runs[0].hooks.emit({ type: 'text', id: 'a1', text: 'partial', complete: true });
+  await until(() => textOf(first.chunks) === 'partial');
+  // The user cancels the pending steering message before the harness claims it.
+  f.events.splice(user('cancelled', 'u-cancel'));
+  await first.promise;
+  assert.deepEqual(f.activityCalls.map(call => call[0]), ['start']);
+  f.listeners.get('session/event')?.({ id: 's1' }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
+  assert.deepEqual(f.activityCalls.at(-1), ['finish', 's1', 1, 'completed', 'CODEX_BRIDGE_ERROR']);
+
+  // A later step of the (now finished) turn cannot reuse the yielded remote turn.
+  f.events.turnStart();
+  const second = collect(await f.stream([user('first'), assistant('partial'), user('next', 'u-next')]));
+  await until(() => f.runs.length === 2);
+  assert.equal(f.runs[1].input.text, 'next');
   f.runs[1].hooks.emit({ type: 'text', id: 'b1', text: 'ok', complete: true });
   f.runs[1].resolve();
   await second.promise;
