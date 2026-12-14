@@ -293,6 +293,23 @@ test('startMiniMax surfaces MiniMax catalog errors and propagates error code wit
   assert.deepEqual(sessions.opened, []);
 });
 
+test('a model switch survives a disposed client context', async () => {
+  const fetches = [];
+  const fetch = async (url, options = {}) => {
+    fetches.push({ url, body: options.body ? JSON.parse(options.body) : undefined });
+    return Response.json({ ok: true, selected: { provider: 'antigravity-cli', model: 'gemini-4-neon-high' } });
+  };
+  const { plugin } = loadPlugin(fetch);
+  const { ctx } = makeContext();
+  // A disposed Cordis context throws on every service read; the cached copy
+  // must keep the action working once the switch already landed on the host.
+  const services = { uiWorkspace: ctx.uiWorkspace, remote: ctx.remote, sessions: undefined };
+  const actions = plugin.createActions(ctx, services);
+  const selected = await actions.selectSessionModel('s1', { provider: 'antigravity-cli', model: 'gemini-4-neon-high' });
+  assert.equal(selected.model, 'gemini-4-neon-high');
+  assert.deepEqual(fetches[0].body, { sessionId: 's1', provider: 'antigravity-cli', model: 'gemini-4-neon-high' });
+});
+
 test('startMiniMax honors the model the dialog picked, and falls back to the first model for an unknown one', async () => {
   const { fetch, requests } = defaultFetch();
   const { plugin } = loadPlugin(fetch);

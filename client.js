@@ -643,7 +643,8 @@ window.__ModuleLoader__.load({
      * Start one conversation and return its Session identity.
      * Exported through the returned face so tests can drive it without React.
      */
-    function createActions(ctx) {
+    function createActions(ctx, services = ctx) {
+      const { uiWorkspace, remote, sessions } = services;
       let miniModels = [];
       async function api(path, body) {
         const response = await fetch(endpoint + path, body === undefined ? { cache: 'no-store' } : {
@@ -680,21 +681,21 @@ window.__ModuleLoader__.load({
       /** Start a DSH-native conversation in the chosen workspace. */
       function startNative(workspaceId) {
         nativeCall = true;
-        try { ctx.uiWorkspace.startSession(workspaceId); } finally { nativeCall = false; }
+        try { uiWorkspace.startSession(workspaceId); } finally { nativeCall = false; }
       }
 
       async function startAgent(workspaceId, route, select) {
-        const created = await ctx.remote.session.create(workspaceId ? { workspaceId } : {});
+        const created = await remote.session.create(workspaceId ? { workspaceId } : {});
         if (!created || !created.ok) throw new Error(describe(created));
         const sessionId = created.value.sessionId;
         try {
           await select(sessionId);
         } catch (error) {
-          try { await ctx.uiWorkspace.archiveSession(sessionId, { stopActivity: true }); } catch { /* best effort */ }
+          try { await uiWorkspace.archiveSession(sessionId, { stopActivity: true }); } catch { /* best effort */ }
           throw error;
         }
         rememberStarted(sessionId, route);
-        ctx.uiWorkspace.openSession(sessionId);
+        uiWorkspace.openSession(sessionId);
         return sessionId;
       }
 
@@ -758,7 +759,7 @@ window.__ModuleLoader__.load({
         const data = await api('history/import', { agent, workspaceId, title,
           ...(agent === 'antigravity' ? { agySessionId: externalId } : { externalId }) });
         started.set(data.sessionId, agent === 'codex-cli' ? codexCli : agent === 'claude-code' ? claude : agy);
-        ctx.uiWorkspace.openSession(data.sessionId);
+        uiWorkspace.openSession(data.sessionId);
         return data.sessionId;
       }
 
@@ -776,7 +777,13 @@ window.__ModuleLoader__.load({
           ...(selection.reasoningEffort !== undefined ? { reasoningEffort: selection.reasoningEffort } : {}),
         };
         const result = await api('session/model', payload);
-        void ctx.sessions?.refreshProjections?.(sessionId)?.catch?.(() => {});
+        // The switch already landed on the host; a projection refresh is cosmetic
+        // and must never turn a successful switch into a visible failure.
+        try {
+          void sessions.refreshProjections(sessionId).catch(() => {});
+        } catch {
+          // Disposed client context: nothing to refresh.
+        }
         return result.selected ?? payload;
       }
 
@@ -2464,6 +2471,23 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(ns, { en, zh }));
         ctx.effect(() => () => activityStore.dispose());
+        // Slot components outlive a disposed plugin context, and a late
+        // `ctx.sessions` read on one throws "cannot get required service
+        // \"sessions\" in inactive context". Resolve the services once, here,
+        // and treat a service that is already gone as absent.
+        const service = name => {
+          try {
+            return ctx[name];
+          } catch {
+            return undefined;
+          }
+        };
+        const services = {
+          uiWorkspace: service('uiWorkspace'),
+          remote: service('remote'),
+          sessions: service('sessions'),
+          locale: service('locale'),
+        };
         const t = ctx.locale.bind(ns);
         const asked = new Map();
         const refresh = (sessionId) => {
@@ -2472,9 +2496,13 @@ window.__ModuleLoader__.load({
           asked.delete(sessionId);
           asked.set(sessionId, attempts + 1);
           if (asked.size > MAX_TRACKED_SESSIONS) asked.delete(asked.keys().next().value);
-          void ctx.sessions.refreshProjections(sessionId).catch(() => {});
+          try {
+            void services.sessions.refreshProjections(sessionId).catch(() => {});
+          } catch {
+            // A disposed client context has no sessions service; the projection reloads on its own.
+          }
         };
-        const actions = createActions(ctx);
+        const actions = createActions(ctx, services);
         let headStyleInstalled = false;
         ctx.effect(() => {
           if (typeof document === 'undefined' || !document.head) return () => {};

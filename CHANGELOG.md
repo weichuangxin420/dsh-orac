@@ -1,5 +1,9 @@
 # 更新记录
 
+## 0.4.2
+
+- 修掉切模型时偶发的「session/model-unavailable: cannot get required service "sessions" in inactive context」：面板把 uiWorkspace / remote / sessions 在插件激活时解析一次并缓存，槽位组件在插件上下文被回收后调用切模型，不会再因为读取已失效的服务而把一次成功的切换报成失败。
+
 ## 0.4.1
 
 - 工具调用不再混进 DSH 的「思考」内容：MiniMax Code、VPS Codex、Antigravity CLI、Claude Code、本机 Codex CLI 和自定义 ACP 的工具痕迹只写进 ORAC 的活动存储，由轮次末尾的工具卡片和实时活动条呈现，思考区只留模型自己的推理。
