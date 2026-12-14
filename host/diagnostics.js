@@ -45,7 +45,7 @@ export async function diagnostics({ command, config, directory, activity, bridge
     versions: Object.fromEntries(versions), activityBytes, catalogBytes, sessions: activity.size(),
     lastFailure: activity.lastFailure(), node: process.version,
     bridge: bridge ? {
-      version: bridge.version ?? null, compatible: bridge.apiVersion === 1 && typeof bridge.refreshQuota === 'function',
+      version: bridge.version ?? null, compatible: Number.isInteger(bridge.apiVersion) && bridge.apiVersion >= 1 && typeof bridge.refreshQuota === 'function',
       ...bridge.diagnostics?.(),
     } : null,
   };

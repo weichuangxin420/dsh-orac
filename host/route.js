@@ -9,11 +9,30 @@ export const ANTIGRAVITY = 'antigravity-cli';
 export const CLAUDE_CODE = 'claude-code-cli';
 export const CODEX_CLI = 'codex-cli';
 
+function isUserMessage(message) {
+  return message?.role === 'user' && (!message.source?.kind || message.source.kind === 'user');
+}
+
 function latestUser(messages) {
   // Do not replay DSH history or a synthetic context contribution into the live thread.
   const pending = messages.slice(messages.findLastIndex(message => message.role === 'assistant') + 1);
-  return pending.findLast(message => message.role === 'user'
-    && (!message.source?.kind || message.source.kind === 'user'));
+  return pending.findLast(isUserMessage);
+}
+
+// Every user message the harness claimed for this step, in transcript order.
+// A steering boundary claims the whole next-step inbox, so there may be several.
+function pendingUsers(messages) {
+  const pending = messages.slice(messages.findLastIndex(message => message.role === 'assistant') + 1);
+  return pending.filter(isUserMessage);
+}
+
+function isSteerableUser(message) {
+  return isUserMessage(message) && Array.isArray(message.content) && message.content.length > 0
+    && message.content.every(block => block?.type === 'text');
+}
+
+function messageText(message) {
+  return (message.content ?? []).filter(block => block?.type === 'text').map(block => block.text).join('\n');
 }
 
 // DSH projects each file to a text handle just before adapter dispatch. Keep
@@ -39,8 +58,7 @@ export function preserveCodexFiles(request, next) {
   };
 }
 
-async function promptOf(ctx, request, { name, separateFiles }, signal) {
-  const user = latestUser(request.messages);
+async function promptOf(ctx, request, { name, separateFiles }, signal, user = latestUser(request.messages)) {
   const original = separateFiles && fileInputs.getStore();
   const filesByIndex = original && original.sessionId === request.sessionId && original.id === user?.id
     && original.files.length === user?.content.length ? original.files : [];
@@ -287,6 +305,261 @@ async function* streamTurn(ctx, request, lifetime, route, extra = {}) {
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * Step-boundary steering for remote sessions that can inject input.  *
+ *                                                                    *
+ * DSH appends a claimed `user/message` itself at the start of every  *
+ * step and keeps a turn alive while next-step input is pending. The  *
+ * adapter therefore only has to end its stream early when a steering *
+ * message arrives; the next step carries that message and forwards   *
+ * it to the remote turn through `turn/steer`.                        *
+ * ------------------------------------------------------------------ */
+
+function wakeYield(turn) {
+  turn.yieldRequested = true;
+  const resolve = turn.gateResolve;
+  if (!resolve) return;
+  turn.gate = null;
+  turn.gateResolve = null;
+  resolve({ kind: 'yield' });
+}
+
+// Resolves the next queue event or a yield request. When a yield wins, the
+// pending queue.next() promise stays on the turn so the next step neither
+// loses nor duplicates an event.
+async function nextStepEvent(turn) {
+  if (turn.yieldRequested) {
+    turn.yieldRequested = false;
+    return { kind: 'yield' };
+  }
+  if (!turn.gate) turn.gate = new Promise(resolve => { turn.gateResolve = resolve; });
+  const pending = turn.pending ?? (turn.pending = turn.queue.next());
+  const winner = await Promise.race([pending.then(result => ({ result })), turn.gate]);
+  if (winner.kind === 'yield') return winner;
+  turn.pending = null;
+  return winner.result.done ? { kind: 'end' } : { kind: 'event', value: winner.result.value };
+}
+
+function isUncertainSteerError(error) {
+  return error?.code === 'rpc_timeout' || error?.name === 'TimeoutError'
+    || /timed?\s*out|timeout/i.test(String(error?.message ?? ''));
+}
+
+/**
+ * Per-adapter delivery ledger. It observes `agent/inbox/spliced` session
+ * events (the harness still owns `user/message`) and wakes a paused remote
+ * turn when the harness accepts a new next-step user message.
+ */
+export function createSteerRegistry() {
+  const states = new Map();
+  const stateFor = (sessionId, turnNumber) => {
+    let state = states.get(sessionId);
+    if (!state) {
+      state = { turn: null, sent: new Set(), turnNumber };
+      states.set(sessionId, state);
+    }
+    if (state.turnNumber !== turnNumber) {
+      // A new DSH turn never inherits the previous turn's remote turn or ledger.
+      state.turnNumber = turnNumber;
+      state.sent = new Set();
+      state.turn = null;
+    }
+    return state;
+  };
+  const note = (sessionId, event) => {
+    if (typeof sessionId !== 'string' || !sessionId || event?.type !== 'agent/inbox/spliced') return;
+    const data = event.data;
+    if (!data || data.target !== 'next-step') return;
+    const turn = states.get(sessionId)?.turn;
+    if (!turn || !turn.steerable || turn.settled || turn.signal.aborted) return;
+    const inserted = Array.isArray(data.inserted) ? data.inserted : [];
+    if (!inserted.some(isSteerableUser)) return;
+    wakeYield(turn);
+  };
+  return { stateFor, note, states, clear: () => states.clear() };
+}
+
+async function* streamSteerableTurn(ctx, request, lifetime, route, extra, registry) {
+  const sessionId = request.sessionId;
+  const agent = ctx.agents.get(sessionId);
+  if (!agent) throw new Error('请先在 ORAC 工作区中新建 ' + route.name + ' 会话。');
+  const activity = extra.activity;
+  // ORAC renders agent tool activity as cards under the turn and in the live
+  // dock, so by default none of it is folded into the chat stream.
+  const toolActivity = normalizeToolActivity(extra.toolActivity);
+  const turnNumber = Math.max(1, (agent.session.snapshotEvents?.() ?? []).filter(event => event.type === 'turn/start').length);
+  const state = registry.stateFor(sessionId, turnNumber);
+  const service = ctx.codexBridgeSessions;
+  const steerable = typeof service?.steer === 'function';
+  const pending = pendingUsers(request.messages).filter(message => !state.sent.has(message.id));
+
+  const startTurn = prompt => {
+    const queue = createQueue();
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, lifetime, request.signal].filter(Boolean));
+    const turn = {
+      queue, controller, signal,
+      received: new Map(), usage: null, usageEmitted: false,
+      settled: false, pending: null, gate: null, gateResolve: null,
+      yieldRequested: false, failure: null, steerable,
+    };
+    activity?.startTurn(sessionId, turnNumber, route.provider);
+    turn.run = Promise.resolve().then(() => route.run({
+      sessionId,
+      workspace: agent.session.header.cwd,
+      model: request.model,
+      reasoningEffort: request.reasoningEffort,
+      signal,
+      ...prompt,
+    }, {
+      emit: event => queue.push(event),
+      ...interactions(ctx, agent, route.name, activity),
+    })).catch(error => { turn.failure = error; }).finally(() => {
+      turn.settled = true;
+      queue.close();
+    });
+    return turn;
+  };
+
+  // Tool progress in the LLM stream is display-only. Emitting DSH tool-call blocks
+  // would execute the same operation again after the external agent has already performed it.
+  // Rich tool cards and diff previews are served separately through ORAC's activity store.
+  let index = -1;
+  let block;
+  let messageId;
+  const endBlock = () => ({ type: 'block-end', index, block });
+
+  async function* pump(turn) {
+    for (;;) {
+      const step = await nextStepEvent(turn);
+      if (step.kind !== 'event') {
+        if (block) { yield endBlock(); block = undefined; }
+        return step.kind === 'yield' ? 'yielded' : 'ended';
+      }
+      const event = step.value;
+      if (event.type === 'usage') {
+        const cacheRead = event.usage.cacheReadTokens ?? event.usage.cachedInputTokens;
+        turn.usage = {
+          inputTokens: event.usage.inputTokens,
+          outputTokens: event.usage.outputTokens,
+          ...(event.usage.totalTokens ? { totalTokens: event.usage.totalTokens } : {}),
+          ...(cacheRead ? { cacheReadTokens: cacheRead } : {}),
+        };
+        continue;
+      }
+      if (event.type === 'turn-diff') {
+        activity?.recordTurnDiff?.(sessionId, turnNumber, event.patch);
+        continue;
+      }
+      if (event.type === 'title') {
+        maybeApplyTitle(agent, event.title);
+        continue;
+      }
+      let delta = event.text;
+      let type = event.type === 'text' ? 'text' : 'reasoning';
+      if (event.type === 'tool') {
+        activity?.recordTool(sessionId, turnNumber, route.provider, event);
+        if (toolActivity === 'off') continue;
+        if (event.statusChanged === false) continue;
+        const label = toolStates[event.status];
+        if (!label) continue;
+        delta = '\n' + event.name + ' · ' + label + '\n';
+        if (toolActivity === 'text') type = 'text';
+      } else if (event.type === 'text') {
+        // A completed item repeats the full answer. Its deltas may be split
+        // across several blocks by concurrent progress notifications.
+        const prior = turn.received.get(event.id) ?? '';
+        if (event.complete) {
+          if (!event.text.startsWith(prior)) {
+            if (messageId === event.id && block?.text === prior) block.text = event.text;
+            continue;
+          }
+          delta = event.text.slice(prior.length);
+        }
+        if (!delta) continue;
+        turn.received.set(event.id, prior + delta);
+      } else if (!delta) continue;
+      if (block?.type !== type || (type === 'text' && messageId !== event.id)) {
+        if (block) yield endBlock();
+        messageId = event.id;
+        block = { type, text: '' };
+        yield { type: 'block-start', index: ++index, blockType: type };
+      }
+      block.text += delta;
+      yield { type: type === 'text' ? 'text-delta' : 'reasoning-delta', index, text: delta };
+    }
+  }
+
+  let outcome = 'aborted';
+  let yielded = false;
+  try {
+    for (;;) {
+      let turn = state.turn;
+      if (turn) {
+        // A splice that produced this step is resolved below; later ones wake it.
+        turn.yieldRequested = false;
+      } else {
+        const trigger = pending.at(-1) ?? latestUser(request.messages);
+        const prompt = await promptOf(ctx, request, route, lifetime, trigger);
+        // A refused steer or a non-text batch is re-delivered as one fresh turn;
+        // keep the earlier text messages in order rather than dropping them.
+        const earlier = pending.slice(0, -1).filter(isSteerableUser)
+          .map(message => cleanUserText(messageText(message))).filter(text => text.trim());
+        if (earlier.length) prompt.text = [...earlier, prompt.text].filter(Boolean).join('\n\n');
+        if (!prompt.text && !prompt.images.length && !prompt.files.length) {
+          throw new Error('没有可发送给 ' + route.name + ' 的内容。');
+        }
+        pending.forEach(message => state.sent.add(message.id));
+        pending.length = 0;
+        turn = startTurn(prompt);
+        state.turn = turn;
+      }
+      if (pending.length && state.turn === turn) {
+        // The harness claimed new user input while a remote turn is alive.
+        if (steerable && !turn.settled && !turn.signal.aborted && pending.every(isSteerableUser)) {
+          const texts = pending.map(message => cleanUserText(messageText(message))).filter(text => text.trim());
+          if (texts.length) {
+            try {
+              await service.steer(sessionId, texts);
+              pending.forEach(message => state.sent.add(message.id));
+              pending.length = 0;
+            } catch (error) {
+              if (turn.signal.aborted || lifetime?.aborted) throw error;
+              // An ambiguous timeout must not silently duplicate the steer RPC.
+              if (isUncertainSteerError(error)) throw error;
+              // A definite refusal (turn ended, older Codex): consume the
+              // running turn first, then deliver these as a new turn below.
+            }
+          }
+        }
+      }
+      const result = yield* pump(turn);
+      if (result === 'yielded') {
+        yielded = true;
+        yield { type: 'finish', reason: { kind: 'stop' } };
+        return;
+      }
+      if (turn.signal.aborted) throw turn.signal.reason ?? new Error('已停止。');
+      if (turn.failure) throw turn.failure;
+      if (turn.usage && !turn.usageEmitted) {
+        turn.usageEmitted = true;
+        yield { type: 'usage', usage: turn.usage };
+      }
+      state.turn = null;
+      if (!pending.length) break;
+      // The remote turn ended before the steer was accepted; the next loop
+      // iteration sends the same messages as a fresh turn in this step.
+    }
+    outcome = 'completed';
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  } catch (error) {
+    if (!(request.signal?.aborted || lifetime?.aborted)) outcome = 'error';
+    throw error;
+  } finally {
+    if (!yielded) await activity?.finishTurn(sessionId, turnNumber, outcome, route.errorCode);
+  }
+}
+
 export function createAgentAdapter(ctx, lifetime, route, extra = {}) {
   const adapter = {
     providerInfo: () => ({ id: route.provider, name: route.name }),
@@ -308,7 +581,14 @@ export function createAgentAdapter(ctx, lifetime, route, extra = {}) {
           yield* ctx.llm.stream({ ...rest, ...fallback });
           return;
         }
-        yield* streamTurn(ctx, request, lifetime, route, extra);
+        // Mid-turn steering needs an injectable remote session and a DSH host
+        // that delivers steering at a step boundary. Older bridges keep the
+        // original one-step-per-turn path.
+        if (route.steer === true && extra.steerRegistry && typeof ctx.codexBridgeSessions?.steer === 'function') {
+          yield* streamSteerableTurn(ctx, request, lifetime, route, extra, extra.steerRegistry);
+        } else {
+          yield* streamTurn(ctx, request, lifetime, route, extra);
+        }
       } catch (error) {
         const aborted = request.signal?.aborted || lifetime?.aborted;
         yield { type: 'finish', reason: {

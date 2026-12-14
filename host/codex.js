@@ -1,4 +1,4 @@
-import { CODEX, createAgentAdapter, preserveCodexFiles, registerPicker } from './route.js';
+import { CODEX, createAgentAdapter, createSteerRegistry, preserveCodexFiles, registerPicker } from './route.js';
 
 export { CODEX };
 const defaultModel = { provider: CODEX, id: 'codex', name: 'VPS Codex', inputModalities: ['text', 'image'] };
@@ -22,7 +22,7 @@ function describeCodexModel(entry) {
   };
 }
 
-export function codexAdapter(ctx, lifetime, extra = {}) {
+export function codexAdapter(ctx, lifetime, extra = {}, steer = createSteerRegistry()) {
   const discovered = alias => {
     const raw = typeof ctx.codexBridgeSessions.models === 'function' ? ctx.codexBridgeSessions.models(alias) : [];
     return Array.isArray(raw) ? raw.filter(m => m && typeof m.id === 'string' && !m.hidden) : [];
@@ -30,6 +30,9 @@ export function codexAdapter(ctx, lifetime, extra = {}) {
 
   return createAgentAdapter(ctx, lifetime, {
     provider: CODEX, name: 'VPS Codex', errorCode: 'CODEX_BRIDGE_ERROR',
+    // Mid-turn steering needs the v2 session service; the adapter falls back
+    // to the one-step-per-turn path when the bridge does not expose `steer`.
+    steer: true,
     // Older bridges ignore unknown fields, so retain inline text for them.
     separateFiles: ctx.codexBridgeSessions.supportsFiles === true,
     async listModels() {
@@ -58,19 +61,26 @@ export function codexAdapter(ctx, lifetime, extra = {}) {
         })),
       }, hooks);
     },
-  }, extra);
+  }, { ...extra, steerRegistry: steer });
 }
 
 export function registerCodex(ctx, extra = {}) {
   const lifetime = new AbortController();
   ctx.effect(() => () => lifetime.abort());
-  if (ctx.codexBridgeSessions.supportsFiles === true) ctx.on('llm/stream', preserveCodexFiles);
+  const steer = createSteerRegistry();
+  ctx.effect(() => () => steer.clear());
+  // The harness persists the steering message in its own inbox and claims it
+  // at the next step boundary. Watching the session log never mutates it.
+  if (typeof ctx.on === 'function') {
+    ctx.on('session/event', (session, event) => steer.note(session?.id, event));
+    if (ctx.codexBridgeSessions.supportsFiles === true) ctx.on('llm/stream', preserveCodexFiles);
+  }
   if (typeof ctx.codexBridgeSessions.onCatalogChange === 'function') {
     ctx.effect(() => ctx.codexBridgeSessions.onCatalogChange(() => {
       try { ctx.emit?.('llm/adapters-updated'); } catch { /* ignore */ }
     }));
   }
-  ctx.llm.registerAdapter([CODEX], codexAdapter(ctx, lifetime.signal, extra));
+  ctx.llm.registerAdapter([CODEX], codexAdapter(ctx, lifetime.signal, extra, steer));
   registerPicker(ctx, {
     path: 'codex', provider: CODEX, name: 'VPS Codex',
     describe: () => ({ profiles: ctx.codexBridgeSessions.profiles() }),
