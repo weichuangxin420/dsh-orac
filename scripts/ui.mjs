@@ -297,11 +297,17 @@ try {
   assert.match(await agyTip.innerText(), /Claude and GPT models/);
   assert.equal(await agyTip.getByText(/重置于/).count(), 2);
   assert.equal(await agyTip.locator('.dshmc-quota-tip-row').count(), 4);
-  const tooltipFits = () => agyTip.evaluate(el => {
+  const tooltipBox = () => agyTip.evaluate(el => {
     const rect = el.getBoundingClientRect();
-    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0;
+    return {
+      fits: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0,
+      left: Math.round(rect.left), right: Math.round(rect.right),
+      top: Math.round(rect.top), width: Math.round(rect.width), height: Math.round(rect.height),
+      innerWidth, innerHeight,
+    };
   });
-  assert.ok(await tooltipFits(), 'the entire quota tooltip is visible at 320px');
+  const box = await tooltipBox();
+  assert.ok(box.fits, 'the entire quota tooltip is visible at 320px ' + JSON.stringify(box));
   await agyQuota.click();
   await agyQuota.getByText('5h 82%', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => quotaRequest), { sessionId: 's', provider: 'antigravity-cli' });
@@ -310,7 +316,9 @@ try {
   assert.match(await agyTip.innerText(), /10%/);
   await page.evaluate(() => render('antigravity-cli', 'agy-default'));
   assert.deepEqual(await chips.allTextContents(), ['额度 ↻']);
-  assert.ok(await tooltipFits(), 'all groups remain visible when the default model is unresolved');
+  const unresolvedBox = await tooltipBox();
+  assert.ok(unresolvedBox.fits,
+    'all groups remain visible when the default model is unresolved ' + JSON.stringify(unresolvedBox));
   assert.equal(await page.evaluate(() => counts.agy), 2);
   await page.evaluate(() => { window.failUsage = 'timeout'; });
   await agyQuota.click();
