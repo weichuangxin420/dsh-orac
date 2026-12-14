@@ -220,3 +220,32 @@ test('mirrorSessions honours the busy predicate', async () => {
   assert.deepEqual(result.imported, []);
   assert.equal(result.skipped, 1);
 });
+
+test('mirrorSessions skips re-reading unchanged mirrored transcripts via file stat cache', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'mcode-stat-skip-'));
+  await storeSession(root, 'mvs_cached', [userRow('hello'), assistantRow('world')]);
+  const fixture = fakeServices();
+  let openCalls = 0;
+  const origOpen = fixture.services.persistence.open.bind(fixture.services.persistence);
+  fixture.services.persistence.open = async (...args) => {
+    openCalls += 1;
+    return origOpen(...args);
+  };
+  const options = {
+    acp: acpWith([{ sessionId: 'mvs_cached', cwd: '/w' }]),
+    persistence: fixture.services.persistence,
+    workspaces: fixture.services.workspaces,
+    store: fixture.store,
+    sessionRoot: root,
+    provider: 'minimax-code',
+    modelId: 'minimax/MiniMax-M4',
+  };
+  const first = await mirrorSessions(options);
+  assert.equal(first.imported.length, 1);
+  const mirror = fixture.store.mirrorOf('mvs_cached');
+  assert.ok(Number.isFinite(mirror.fileMtimeMs) && mirror.fileSize > 0);
+  // Second pass with unchanged transcript must skip without opening the stored DSH session.
+  const second = await mirrorSessions(options);
+  assert.equal(second.skipped, 1);
+  assert.equal(openCalls, 0);
+});

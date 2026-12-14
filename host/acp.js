@@ -9,6 +9,7 @@
 
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import { terminateChild } from './cli-utils.js';
 
 const MAX_LINE_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -88,6 +89,7 @@ export class AcpClient {
       cwd: this.#options.cwd ?? undefined,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     this.#child = child;
     child.stdout.setEncoding('utf8');
@@ -121,17 +123,7 @@ export class AcpClient {
     this.#child = null;
     this.#initializeResult = null;
     this.#initializing = null;
-    if (child !== null && child.exitCode === null) {
-      try {
-        child.stdin.end();
-      } catch {
-        // ignore a pipe that is already gone
-      }
-      child.kill('SIGTERM');
-      setTimeout(() => {
-        if (child.exitCode === null) child.kill('SIGKILL');
-      }, 2_000).unref?.();
-    }
+    terminateChild(child, 2_000);
     const error = new AcpError(this.#name + ' acp stopped', 'ACP_STOPPED');
     for (const entry of this.#pending.values()) entry.reject(error);
     this.#pending.clear();

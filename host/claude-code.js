@@ -13,11 +13,13 @@
 
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { accessSync, constants, readdirSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { findExecutable, saveJsonAtomic, terminateChild } from './cli-utils.js';
+import { claudeHistory } from './history.js';
 import { clampEffort } from './antigravity.js';
 import { CLAUDE_CODE, createAgentAdapter, registerPicker } from './route.js';
 
@@ -33,30 +35,7 @@ const validId = id => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/[\]-]
 const missingMsg = '未找到 Claude Code CLI，请安装 claude 或设置 claudeCodeCommand。';
 
 export function findClaudeCode(configured) {
-  const name = configured || (process.platform === 'win32' ? 'claude.exe' : 'claude');
-  const nvmDirs = [];
-  try {
-    const nvmRoot = path.join(os.homedir(), '.nvm', 'versions', 'node');
-    for (const version of readdirSync(nvmRoot).sort().reverse()) {
-      nvmDirs.push(path.join(nvmRoot, version, 'bin'));
-    }
-  } catch { /* nvm not present */ }
-  const folders = [
-    ...String(process.env.PATH ?? '').split(path.delimiter),
-    path.join(os.homedir(), '.local', 'bin'),
-    ...nvmDirs,
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-  ];
-  const files = path.isAbsolute(name)
-    ? [name]
-    : folders.filter(folder => path.isAbsolute(folder)).map(folder => path.join(folder, name));
-  return files.find(file => {
-    try {
-      accessSync(file, constants.X_OK);
-      return statSync(file).isFile();
-    } catch { return false; }
-  });
+  return findExecutable(configured, [process.platform === 'win32' ? 'claude.exe' : 'claude'], { includeNvm: true });
 }
 
 function buildEnv(command) {
@@ -71,17 +50,6 @@ function buildEnv(command) {
     }
   }
   return env;
-}
-
-async function saveJsonAtomic(file, value) {
-  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temp = file + '.' + randomUUID() + '.tmp';
-  try {
-    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
-    await rename(temp, file);
-  } finally {
-    await rm(temp, { force: true }).catch(() => {});
-  }
 }
 
 function failure(error) {
@@ -183,6 +151,7 @@ export class ClaudeProcess {
   start() {
     if (this.running) return;
     const args = [
+      ...(this.#options.commandArgs ?? []),
       '-p', '--verbose',
       '--input-format', 'stream-json',
       '--output-format', 'stream-json',
@@ -197,6 +166,7 @@ export class ClaudeProcess {
       cwd: this.#options.cwd ?? os.homedir(),
       env: buildEnv(this.#options.command),
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     this.#child = child;
     this.#buffer = '';
@@ -232,7 +202,7 @@ export class ClaudeProcess {
     child.stdin.on('error', err => fail(err));
     child.stdout.on('error', () => {});
     child.stderr.on('error', () => {});
-    child.on('exit', (code, sig) => {
+    child.on('close', (code, sig) => {
       const detail = this.#stderr.trim();
       const msg = detail || `Claude Code 已退出（code=${String(code)}, signal=${String(sig)}）。`;
       fail(new Error(msg));
@@ -400,10 +370,7 @@ export class ClaudeProcess {
       this.#turnHandler = null;
       h.reject(new Error('Claude Code 已停止。'));
     }
-    if (child) {
-      try { child.stdin.end(); } catch { /* ignore */ }
-      try { child.kill(); } catch { /* ignore */ }
-    }
+    terminateChild(child, 2_000);
   }
 }
 
@@ -438,6 +405,7 @@ function toResolvedModel(entry, contextWindow) {
 
 /** One Claude Code child per active DSH session with durable session ID, mode, and disk model catalog. */
 export function createClaudeCode({
+  historyRoot,
   directory,
   command: initialCommand,
   resolveCommand,
@@ -680,6 +648,8 @@ export function createClaudeCode({
       }
 
       let streamedText = false;
+      let streamedInMessage = false;
+      let currentMessageId = 'claude-msg';
       const seenTools = new Map();
       let persistPromise = entry.id !== null ? Promise.resolve() : null;
       const persistId = sid => {
@@ -708,15 +678,20 @@ export function createClaudeCode({
             if (!persistPromise) void persistId(msg.session_id).catch(() => {});
           } else if (msg.type === 'stream_event') {
             const ev = msg.event;
-            if (ev?.type === 'content_block_delta') {
+            if (ev?.type === 'message_start') {
+              currentMessageId = typeof ev.message?.id === 'string' && ev.message.id ? ev.message.id : currentMessageId;
+              streamedInMessage = false;
+            } else if (ev?.type === 'content_block_delta') {
               if (ev.delta?.type === 'text_delta' && typeof ev.delta.text === 'string' && ev.delta.text) {
                 streamedText = true;
-                emit({ type: 'text', id: 'claude-msg', text: ev.delta.text });
+                streamedInMessage = true;
+                emit({ type: 'text', id: currentMessageId, text: ev.delta.text });
               } else if (ev.delta?.type === 'thinking_delta' && typeof ev.delta.thinking === 'string' && ev.delta.thinking) {
                 emit({ type: 'reasoning', text: ev.delta.thinking });
               }
             }
           } else if (msg.type === 'assistant' && Array.isArray(msg.message?.content)) {
+            const msgId = typeof msg.message?.id === 'string' && msg.message.id ? msg.message.id : currentMessageId;
             for (const block of msg.message.content) {
               if (block?.type === 'tool_use' && block.id && !seenTools.has(block.id)) {
                 const name = String(block.name || 'tool');
@@ -731,11 +706,12 @@ export function createClaudeCode({
                   ...(details.path ? { path: details.path } : {}),
                   ...(details.change ? { diff: { path: details.path || '', before: details.change.before, after: details.change.after } } : {}),
                 });
-              } else if (!streamedText && block?.type === 'text' && typeof block.text === 'string' && block.text) {
+              } else if (!streamedInMessage && block?.type === 'text' && typeof block.text === 'string' && block.text) {
                 streamedText = true;
-                emit({ type: 'text', id: msg.message?.id || 'claude-msg', text: block.text, complete: true });
+                emit({ type: 'text', id: msgId, text: block.text, complete: true });
               }
             }
+            streamedInMessage = false;
           } else if (msg.type === 'user' && Array.isArray(msg.message?.content)) {
             for (const block of msg.message.content) {
               if (block?.type === 'tool_result' && block.tool_use_id) {
@@ -871,6 +847,14 @@ export function createClaudeCode({
     provider: CLAUDE_CODE,
     name: NAME,
     errorCode: 'CLAUDE_CODE_ERROR',
+    ...claudeHistory(historyRoot),
+    async bindExisting({ sessionId, workspace, externalId }) {
+      if (!ensureCommand(true)) throw new Error(missingMsg);
+      if (!validId(externalId)) throw new Error('无效的终端会话 ID。');
+      const cwd = await realpath(workspace);
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await writeFile(fileOf(sessionId), JSON.stringify({ cwd, id: externalId, mode: 'default' }), { flag: 'wx', mode: 0o600 });
+    },
     bind, run, setMode, sessionInfo, pruneBindings,
     async describe(params) {
       let error;

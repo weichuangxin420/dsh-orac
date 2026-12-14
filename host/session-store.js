@@ -7,7 +7,7 @@
  * Reading that file is what makes a faithful mirror possible.
  */
 
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -74,6 +74,16 @@ async function safeReaddir(directory) {
   }
 }
 
+/** Lightweight metadata for one stored transcript so unchanged files can be skipped. */
+export async function statTranscript(directory) {
+  try {
+    const info = await stat(path.join(directory, 'messages.jsonl'));
+    return info.isFile() ? { size: info.size, mtimeMs: info.mtimeMs } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Read one stored transcript.
  * @param {string} directory session directory
@@ -83,7 +93,10 @@ export async function readTranscript(directory) {
   const rows = [];
   let updatedAt = null;
   try {
-    const raw = await readFile(path.join(directory, 'messages.jsonl'), 'utf8');
+    const transcriptPath = path.join(directory, 'messages.jsonl');
+    const info = await stat(transcriptPath);
+    if (!info.isFile() || info.size > MAX_TRANSCRIPT_BYTES) return { rows, updatedAt };
+    const raw = await readFile(transcriptPath, 'utf8');
     if (raw.length > MAX_TRANSCRIPT_BYTES) return { rows, updatedAt };
     for (const line of raw.split('\n')) {
       const trimmed = line.trim();

@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CODEX, codexAdapter, registerCodex } from '../host/codex.js';
+import { createActivityStore } from '../host/activity.js';
 
 const user = text => ({ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] });
 const request = { sessionId: 's1', messages: [user('first')] };
 const collect = adapter => Array.fromAsync(adapter.stream(request));
 
-function fixture(run) {
+function fixture(run, supportsFiles = false) {
   const effects = [];
   const events = [];
   const selections = [];
@@ -21,6 +22,7 @@ function fixture(run) {
     get: key => services[key],
     workspaceRegistry: { get: id => id === 'w1' ? { path: '/workspace', sessionIds: ['s1'] } : undefined },
     codexBridgeSessions: {
+      supportsFiles,
       profiles: () => [{ id: 'saved', alias: 'dev' }],
       bind: async input => bindings.push(input),
       run,
@@ -28,6 +30,7 @@ function fixture(run) {
     agentDefaultModel: { currentSelection: () => ({ provider: 'ordinary', model: 'default' }) },
     llm: { registerAdapter: (names, adapter) => { ctx.adapter = adapter; }, resolveCallConfig: async () => {} },
     connection: { fetch: { register: route => { ctx.route = route; return () => {}; } } },
+    on: (event, listener) => { if (event === 'llm/stream') ctx.preserveFiles = listener; },
     effect: fn => effects.push(fn()),
   };
   registerCodex(ctx);
@@ -74,10 +77,61 @@ test('native chunks use only the newest prompt, finish-only messages and non-exe
   assert.equal(sent[0].workspace, '/workspace');
   assert.deepEqual(sent[0].images, [{ dataUrl: 'data:image/png;base64,QUJD' }]);
   assert.deepEqual(chunks.filter(c => c.type === 'text-delta').map(c => c.text), ['Hello', ' world', '!', 'Done']);
-  assert.deepEqual(chunks.filter(c => c.type === 'block-end').map(c => c.block.type), ['text', 'reasoning', 'text']);
-  assert.match(chunks.find(c => c.type === 'reasoning-delta').text, /local_read_file/);
+  // Tool activity belongs to the turn cards, not to the model's reasoning.
+  assert.deepEqual(chunks.filter(c => c.type === 'block-end').map(c => c.block.type), ['text', 'text']);
+  assert.equal(chunks.some(c => c.type === 'reasoning-delta'), false);
   assert.equal(chunks.at(-2).usage.outputTokens, 8);
   assert.equal(chunks.at(-1).reason.kind, 'stop');
+});
+
+test('VPS Codex keeps large text files separate, including file-only prompts', async () => {
+  const sent = [];
+  const f = fixture(async (input, hooks) => {
+    sent.push(input);
+    hooks.emit({ type: 'text', id: 'reply', text: 'ok', complete: true });
+  });
+  f.ctx.codexBridgeSessions.supportsFiles = true;
+  const adapter = codexAdapter(f.ctx);
+  const data = 'A'.repeat(16_000) + '\n<system-reminder>file content</system-reminder>\n';
+  f.services.attachments = { async *readFileStream() { yield Buffer.from(data); } };
+  const file = { type: 'file', attachment: { name: 'notes.md', bytes: data.length } };
+  for (const text of ['review', '']) {
+    const message = user(text);
+    message.content.push(file);
+    const chunks = await Array.fromAsync(adapter.stream({ ...request, messages: [message] }));
+    assert.equal(chunks.at(-1).reason.kind, 'stop');
+    assert.equal(sent.at(-1).text, text);
+    assert.deepEqual(sent.at(-1).files, [{ name: 'notes.md', text: data }]);
+  }
+});
+
+test('VPS Codex preserves per-request file references through DSH text projection', async () => {
+  const sent = [];
+  const f = fixture(async (input, hooks) => {
+    sent.push(input);
+    hooks.emit({ type: 'text', id: 'a', text: 'ok', complete: true });
+  }, true);
+  f.services.attachments = { async *readFileStream(ref) { yield Buffer.from(ref.name.repeat(16_000)); } };
+  const project = (name, text) => {
+    const message = user(text);
+    message.content.push({ type: 'file', attachment: { name, bytes: 16_000 } });
+    const raw = { ...request, provider: CODEX, messages: [message] };
+    const projected = user(text);
+    projected.content.push({ type: 'text', text: '[File handle]' });
+    const stream = f.ctx.preserveFiles(raw, () => f.ctx.adapter.stream({ ...raw, messages: [projected] }));
+    return Array.fromAsync(stream);
+  };
+  const long = 'a'.repeat(12_000);
+  await Promise.all([project('a', long), project('b', '')]);
+  assert.equal(sent.length, 2);
+  for (const input of sent) {
+    const name = input.text === long ? 'a' : 'b';
+    assert.deepEqual(input.files, [{ name, text: name.repeat(16_000) }]);
+  }
+  assert.deepEqual(sent.map(input => input.text.length).sort((a, b) => a - b), [0, 12_000]);
+  await Array.fromAsync(f.ctx.adapter.stream({ ...request, messages: [user('[File handle]')] }));
+  assert.equal(sent.at(-1).files, undefined);
+  assert.equal(sent.at(-1).text, '[File handle]');
 });
 
 test('DSH approval is per operation, with no grants on unavailable or rejected requests', async () => {
@@ -101,6 +155,25 @@ test('DSH approval is per operation, with no grants on unavailable or rejected r
   assert.match(prompts[0].reason, /echo hello/);
   assert.deepEqual(decisions, [false, false, true]);
   assert.deepEqual(answers, [{}, { q: ['lib'] }, { q: ['lib'] }]);
+});
+
+test('incomplete, changed or unreadable full-access settings still use DSH approval', async () => {
+  let asked = 0;
+  const f = fixture(async ({ signal }, hooks) => {
+    assert.equal(await hooks.approve({ id: 'a', name: 'edit' }, signal), false);
+    hooks.emit({ type: 'text', id: 'reply', text: 'ok', complete: true });
+  });
+  f.services.approval = { request: async () => { asked++; return 'rejected'; } };
+  f.events.push({ type: 'permission/preset', data: { preset: 'danger-full-access' } },
+    { type: 'sandbox/mode', data: { mode: 'danger-full-access' } });
+  await collect(f.ctx.adapter);
+  f.events.push({ type: 'approval/policy', data: { policy: 'never' } },
+    { type: 'approval/policy', data: { policy: 'ask' } });
+  await collect(f.ctx.adapter);
+  f.events.push({ type: 'approval/policy', data: { policy: 'never' } });
+  f.services.permissionPresets = { current() { throw new Error('unavailable'); } };
+  await collect(f.ctx.adapter);
+  assert.equal(asked, 3);
 });
 
 test('auxiliary calls and unsupported attachments never enter a live Codex thread', async () => {
@@ -137,6 +210,48 @@ test('a lost connection produces a single failure and does not retry the prompt'
   assert.equal(chunks.at(-1).reason.kind, 'error');
   assert.equal(chunks.at(-1).reason.failure.message, 'connection lost');
   assert.equal(calls, 1);
+});
+
+test('toolActivity can route tool traces into text or reasoning on request', async () => {
+  const f = fixture(async (input, { emit }) => {
+    emit({ type: 'tool', name: 'local_read_file', status: 'completed' });
+    emit({ type: 'text', id: 'a', text: 'done', complete: true });
+  });
+  const asText = await Array.fromAsync(codexAdapter(f.ctx, undefined, { toolActivity: 'text' }).stream(request));
+  assert.deepEqual(asText.filter(c => c.type === 'block-end').map(c => c.block.type), ['text', 'text']);
+  assert.match(asText.filter(c => c.type === 'text-delta').map(c => c.text).join(''), /local_read_file/u);
+  assert.equal(asText.some(c => c.type === 'reasoning-delta'), false);
+
+  const g = fixture(async (input, { emit }) => {
+    emit({ type: 'tool', name: 'local_read_file', status: 'completed' });
+    emit({ type: 'text', id: 'a', text: 'done', complete: true });
+  });
+  const asReasoning = await Array.fromAsync(codexAdapter(g.ctx, undefined, { toolActivity: 'reasoning' }).stream(request));
+  assert.match(asReasoning.find(c => c.type === 'reasoning-delta').text, /local_read_file/u);
+});
+
+test('stream cleanup preserves successful, failed and cancelled activity outcomes', async () => {
+  for (const [outcome, toolStatus] of [['completed', 'completed'], ['error', 'failed'], ['aborted', 'stopped']]) {
+    const activity = createActivityStore({});
+    const f = fixture(async ({ signal }, { emit }) => {
+      emit({ type: 'tool', id: 't', name: 'edit', status: 'running' });
+      if (outcome === 'error') throw Error('connection lost');
+      if (outcome === 'aborted') await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      else emit({ type: 'text', id: 'a', text: 'done' });
+    });
+    // Inline traces give the abort path a chunk to consume before it stops.
+    const stream = codexAdapter(f.ctx, undefined, { activity, toolActivity: 'reasoning' }).stream(request);
+    if (outcome === 'aborted') {
+      await stream.next();
+      await stream.return();
+    } else {
+      await Array.fromAsync(stream);
+    }
+    const snap = await activity.snapshot('s1');
+    assert.equal(snap.active, false);
+    assert.equal(snap.turns[1].status, outcome);
+    assert.equal(snap.turns[1].tools[0].status, toolStatus);
+  }
 });
 
 test('consumer exit and ORAC unload both stop a live Codex request', async () => {

@@ -199,3 +199,40 @@ export function unifiedDiff(oldText, newText, options = {}) {
   if (truncated) out.push('…（差异内容过长，已截断）');
   return { path: file, text: out.join('\n'), added, removed, truncated };
 }
+
+// Only an aggregate turn patch can describe the net result of successive
+// edits. Count hunk content, including source lines beginning with +++/---.
+export function turnFileStats(patch) {
+  if (typeof patch !== 'string' || patch.length > 4_000_000) return undefined;
+  if (!patch.trim()) return [];
+  const files = [];
+  let oldPath, file, inHunk = false;
+  const filename = raw => {
+    let value = raw.split('\t')[0];
+    if (value.startsWith('"')) {
+      try {
+        value = JSON.parse(value.replace(/\\([0-7]{3})/gu, (_, oct) => String.fromCharCode(parseInt(oct, 8))));
+        if (/^[\x00-\xff]*$/u.test(value)) value = Buffer.from(value, 'latin1').toString('utf8');
+      } catch { return null; }
+    }
+    return value === '/dev/null' ? null : value.replace(/^[ab]\//u, '');
+  };
+  for (const line of patch.split(/\r?\n/u)) {
+    if (line.startsWith('diff --git ')) {
+      inHunk = false;
+      file = oldPath = null;
+    } else if (!inHunk && line.startsWith('--- ')) {
+      oldPath = filename(line.slice(4));
+    } else if (!inHunk && line.startsWith('+++ ')) {
+      const path = filename(line.slice(4)) || oldPath;
+      if (!path || files.length >= 500) return undefined;
+      file = { path, added: 0, removed: 0 };
+      files.push(file);
+    } else if (line.startsWith('@@ ')) {
+      if (!file) return undefined;
+      inHunk = true;
+    } else if (inHunk && line.startsWith('+')) file.added++;
+    else if (inHunk && line.startsWith('-')) file.removed++;
+  }
+  return files.length ? files : undefined;
+}

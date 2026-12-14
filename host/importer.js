@@ -7,7 +7,7 @@
  * that are not stored yet, because DSH session logs are append-only.
  */
 
-import { indexSessions, readTranscript, turnsFromRows } from './session-store.js';
+import { indexSessions, readTranscript, statTranscript, turnsFromRows } from './session-store.js';
 import { modelSelectionEvent, renderTurns, titleEvent, titleFor } from './turns.js';
 
 const MAX_TURNS_PER_SYNC = 400;
@@ -67,6 +67,19 @@ export async function mirrorSessions(options) {
       continue;
     }
     try {
+      const mirror = store.mirrorOf(mcodeSessionId);
+      if (mirror?.live === true) {
+        skipped += 1;
+        continue;
+      }
+      const wantedTitle = typeof session.title === 'string' ? session.title.trim() : '';
+      const fileStat = await statTranscript(directory);
+      if (mirror?.dshSessionId !== undefined && fileStat !== null
+        && mirror.fileMtimeMs === fileStat.mtimeMs && mirror.fileSize === fileStat.size
+        && (!wantedTitle || wantedTitle === mirror.title)) {
+        skipped += 1;
+        continue;
+      }
       const { rows } = await readTranscript(directory);
       const turns = turnsFromRows(rows);
       // A trailing user message without any answer is still in flight: mirror
@@ -76,14 +89,9 @@ export async function mirrorSessions(options) {
         skipped += 1;
         continue;
       }
-      const mirror = store.mirrorOf(mcodeSessionId);
-      if (mirror?.live === true) {
-        skipped += 1;
-        continue;
-      }
       if (mirror?.dshSessionId !== undefined) {
         const changed = await appendNewTurns({
-          persistence, store, mirror, mcodeSessionId, turns, modelId, provider, log,
+          persistence, store, mirror, mcodeSessionId, turns, modelId, provider, log, fileStat,
           title: typeof session.title === 'string' ? session.title : '',
         });
         if (changed) updated.push(mirror.dshSessionId);
@@ -91,7 +99,7 @@ export async function mirrorSessions(options) {
         continue;
       }
       const dshSessionId = await createMirror({
-        persistence, workspace, store, mcodeSessionId, cwd, turns, modelId, provider, log,
+        persistence, workspace, store, mcodeSessionId, cwd, turns, modelId, provider, log, fileStat,
         title: typeof session.title === 'string' ? session.title : '',
       });
       imported.push(dshSessionId);
@@ -165,6 +173,7 @@ async function createMirror(context) {
     importedTurns: limited.length,
     title: chosenTitle,
     live: false,
+    ...(context.fileStat ? { fileMtimeMs: context.fileStat.mtimeMs, fileSize: context.fileStat.size } : {}),
   });
   return header.id;
 }
@@ -190,7 +199,16 @@ async function appendNewTurns(context) {
   const firstUserSeq = events.find((event) => event.type === 'user/message')?.seq ?? 0;
   const wanted = typeof title === 'string' ? title.trim() : '';
   const rename = wanted.length > 0 && wanted !== mirror.title && firstUserSeq > 0;
-  if (pending.length === 0 && !rename) return false;
+  if (pending.length === 0 && !rename) {
+    if (context.fileStat && (mirror.fileMtimeMs !== context.fileStat.mtimeMs || mirror.fileSize !== context.fileStat.size)) {
+      store.remember(mcodeSessionId, {
+        ...mirror,
+        fileMtimeMs: context.fileStat.mtimeMs,
+        fileSize: context.fileStat.size,
+      });
+    }
+    return false;
+  }
 
   let nextSeq = events.length;
   let nextTime = (events[events.length - 1]?.time ?? Date.now()) + 1;
@@ -221,6 +239,7 @@ async function appendNewTurns(context) {
     ...mirror,
     importedTurns: storedTurns + pending.length,
     ...(rename ? { title: wanted } : {}),
+    ...(context.fileStat ? { fileMtimeMs: context.fileStat.mtimeMs, fileSize: context.fileStat.size } : {}),
   });
   return true;
 }

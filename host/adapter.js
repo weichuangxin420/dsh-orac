@@ -5,7 +5,9 @@
  * MiniMax Code session carries the provider's own history and tools, so the
  * adapter forwards only the newest user turn and replays the answer as
  * reasoning + text deltas. Harness tool schemas are intentionally ignored:
- * MiniMax Code executes its own tools inside its own process.
+ * MiniMax Code executes its own tools inside its own process, so its tool
+ * activity is recorded in ORAC's activity store (rendered as turn-end tool
+ * cards) instead of being folded into the model's reasoning text.
  */
 
 import { readFileBlock, readImageBlock } from './attachments.js';
@@ -105,6 +107,8 @@ export function createQueue() {
  */
 export function createAdapter(options) {
   const { acp, store, log } = options;
+  /** `off` (default): tool activity only reaches ORAC's turn cards. */
+  const toolActivity = normalizeToolActivity(options.toolActivity);
   let catalog = Array.isArray(store.catalog?.models) ? store.catalog.models : [];
   let currentModelId = typeof store.catalog?.currentModelId === 'string' ? store.catalog.currentModelId : null;
   let catalogFetchedAt = typeof store.catalog?.fetchedAt === 'number' ? store.catalog.fetchedAt : 0;
@@ -263,7 +267,10 @@ export function createAdapter(options) {
   function serialize(dshSessionId, task) {
     const previous = chains.get(dshSessionId) ?? Promise.resolve();
     const next = previous.then(task, task);
-    chains.set(dshSessionId, next.catch(() => {}));
+    const tail = next.catch(() => {}).finally(() => {
+      if (chains.get(dshSessionId) === tail) chains.delete(dshSessionId);
+    });
+    chains.set(dshSessionId, tail);
     return next;
   }
 
@@ -408,17 +415,24 @@ export function createAdapter(options) {
           }
           if (kind === 'tool_call' || kind === 'tool_call_update') {
             if (activity) recordMiniMaxTool(activity, dshSessionId, turnNumber, update);
+            // ORAC renders tool activity as cards under the turn, so the chat
+            // stream carries none of it by default. `toolActivity` restores the
+            // old inline form for anyone who wants it.
+            if (toolActivity === 'off') continue;
             const line = toolLine(update);
             if (line === null) continue;
-            if (open !== 'reasoning') {
+            const target = toolActivity === 'text' ? 'text' : 'reasoning';
+            if (open !== target) {
               if (open !== null) yield { type: 'block-end', index, block: { type: open, text: buffer } };
               index += 1;
               buffer = '';
-              open = 'reasoning';
-              yield { type: 'block-start', index, blockType: 'reasoning' };
+              open = target;
+              yield { type: 'block-start', index, blockType: target };
             }
             buffer += line;
-            yield { type: 'reasoning-delta', index, text: line };
+            yield target === 'text'
+              ? { type: 'text-delta', index, text: line }
+              : { type: 'reasoning-delta', index, text: line };
           }
         }
         if (open !== null) {
@@ -458,11 +472,17 @@ export function createAdapter(options) {
           }
         }
         queue.close();
-        void settled;
-        activity?.finishTurn(
+        await Promise.race([
+          settled,
+          new Promise((resolve) => {
+            const timer = setTimeout(resolve, 500);
+            timer.unref?.();
+          }),
+        ]);
+        await activity?.finishTurn(
           dshSessionId,
           turnNumber,
-          request.signal?.aborted === true ? 'aborted' : failure !== null ? 'error' : 'completed',
+          open !== null || request.signal?.aborted === true ? 'aborted' : failure !== null ? 'error' : 'completed',
         );
       }
     },
@@ -489,6 +509,11 @@ export function createAdapter(options) {
   }
 
   return adapter;
+}
+
+/** Validate the `toolActivity` option: where, if anywhere, tool traces stream. */
+export function normalizeToolActivity(value) {
+  return value === 'reasoning' || value === 'text' ? value : 'off';
 }
 
 /** Render one tool notification as one reasoning line. */

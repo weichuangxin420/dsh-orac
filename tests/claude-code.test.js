@@ -88,7 +88,7 @@ test('findClaudeCode resolves executable files and ignores non-executable or mis
     const bin = path.join(tmp.root, 'claude');
     await writeFile(bin, '#!/bin/sh\nexit 0\n');
     await chmod(bin, 0o644);
-    assert.equal(findClaudeCode(bin), undefined);
+    if (process.platform !== 'win32') assert.equal(findClaudeCode(bin), undefined);
     await chmod(bin, 0o755);
     assert.equal(findClaudeCode(bin), bin);
     assert.equal(findClaudeCode(tmp.root), undefined);
@@ -405,7 +405,8 @@ rl.on('line', line => {
     try {
       const seenControls = [];
       const proc = new ClaudeProcess({
-        command: fakeScript,
+        command: process.execPath,
+        commandArgs: [fakeScript],
         cwd: tmp.workspace,
         onControlRequest: async req => {
           seenControls.push(req);

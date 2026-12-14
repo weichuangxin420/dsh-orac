@@ -1,4 +1,5 @@
-import { createQueue, PROVIDER as MINIMAX } from './adapter.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { createQueue, normalizeToolActivity, PROVIDER as MINIMAX } from './adapter.js';
 import { readFileBlock, readImageBlock } from './attachments.js';
 import { unifiedDiff } from './diff.js';
 import { cleanUserText } from './session-store.js';
@@ -8,15 +9,47 @@ export const ANTIGRAVITY = 'antigravity-cli';
 export const CLAUDE_CODE = 'claude-code-cli';
 export const CODEX_CLI = 'codex-cli';
 
-async function promptOf(ctx, messages, name, signal) {
+function latestUser(messages) {
   // Do not replay DSH history or a synthetic context contribution into the live thread.
   const pending = messages.slice(messages.findLastIndex(message => message.role === 'assistant') + 1);
-  const user = pending.findLast(message => message.role === 'user'
+  return pending.findLast(message => message.role === 'user'
     && (!message.source?.kind || message.source.kind === 'user'));
+}
+
+// DSH projects each file to a text handle just before adapter dispatch. Keep
+// only this request's typed references across that projection. Never interpret
+// a path or a handle pasted into user text as an attachment.
+const fileInputs = new AsyncLocalStorage();
+export function preserveCodexFiles(request, next) {
+  if (request.provider !== CODEX || request.purpose !== undefined || !request.sessionId) return next();
+  const user = latestUser(request.messages);
+  if (!user?.content.some(block => block.type === 'file')) return next();
+  const scope = { sessionId: request.sessionId, id: user.id, files: user.content.map(b => b.type === 'file' ? b : null) };
+  const stream = next();
+  return {
+    [Symbol.asyncIterator]() {
+      const iterator = stream[Symbol.asyncIterator]();
+      // The adapter is a lazy generator, so its work happens during next().
+      return {
+        next: () => fileInputs.run(scope, () => iterator.next()),
+        return: iterator.return?.bind(iterator),
+        throw: iterator.throw?.bind(iterator),
+      };
+    },
+  };
+}
+
+async function promptOf(ctx, request, { name, separateFiles }, signal) {
+  const user = latestUser(request.messages);
+  const original = separateFiles && fileInputs.getStore();
+  const filesByIndex = original && original.sessionId === request.sessionId && original.id === user?.id
+    && original.files.length === user?.content.length ? original.files : [];
   const attachments = ctx.get?.('attachments');
   const images = [];
+  const files = [];
   const texts = [];
-  for (const block of user?.content ?? []) {
+  for (const [index, projected] of (user?.content ?? []).entries()) {
+    const block = filesByIndex[index] ?? projected;
     if (block.type === 'text') texts.push(block.text);
     else if (block.type === 'image') {
       const resolved = await readImageBlock(attachments, block, signal);
@@ -24,14 +57,15 @@ async function promptOf(ctx, messages, name, signal) {
       else if (resolved?.kind === 'text') texts.push(resolved.text);
       else throw new Error(name + ' 当前支持文字和图片，请直接引用工作区中的文件路径。');
     } else if (block.type === 'file') {
-      const resolved = await readFileBlock(attachments, block, signal);
-      if (resolved) texts.push(resolved);
+      const resolved = await readFileBlock(attachments, block, signal, { separateFiles });
+      if (typeof resolved === 'string') texts.push(projected.type === 'text' ? projected.text : resolved);
+      else if (resolved) files.push(resolved);
       else throw new Error(name + ' 当前支持文字和图片，请直接引用工作区中的文件路径。');
     } else throw new Error(name + ' 当前支持文字和图片，请直接引用工作区中的文件路径。');
   }
   const text = cleanUserText(texts.join('\n'));
-  if (!text && !images.length) throw new Error('没有可发送给 ' + name + ' 的内容。');
-  return { text, images };
+  if (!text && !images.length && !files.length) throw new Error('没有可发送给 ' + name + ' 的内容。');
+  return { text, images, files };
 }
 
 function buildApprovalDiff(item) {
@@ -51,23 +85,21 @@ function buildApprovalDiff(item) {
 export function isFullAccessPreset(ctx, agent) {
   const session = agent?.session;
   if (!session) return false;
-  const presets = ctx.get?.('permissionPresets');
-  if (typeof presets?.current === 'function') {
-    try {
-      return presets.current(session) === 'danger-full-access';
-    } catch { /* fall through to event fold */ }
-  }
-  if (typeof session.snapshotEvents !== 'function') return false;
-  let preset = null;
-  let sandbox = null;
-  for (const event of session.snapshotEvents()) {
-    if (event?.type === 'permission/preset' && typeof event.data?.preset === 'string') {
-      preset = event.data.preset;
-    } else if (event?.type === 'sandbox/mode' && typeof event.data?.mode === 'string') {
-      sandbox = event.data.mode;
+  try {
+    const presets = ctx.get?.('permissionPresets');
+    if (typeof presets?.current === 'function') return presets.current(session) === 'danger-full-access';
+    // Older hosts expose only the durable events. Each setting can change
+    // independently after the preset was selected, including approval/policy.
+    let preset, sandbox, approval;
+    for (const event of session.snapshotEvents?.() ?? []) {
+      if (event?.type === 'permission/preset') preset = event.data?.preset;
+      if (event?.type === 'sandbox/mode') sandbox = event.data?.mode;
+      if (event?.type === 'approval/policy') approval = event.data?.policy;
     }
+    return preset === 'danger-full-access' && sandbox === 'danger-full-access' && approval === 'never';
+  } catch {
+    return false;
   }
-  return preset === 'danger-full-access' && sandbox === 'danger-full-access';
 }
 
 function interactions(ctx, agent, name, activity) {
@@ -147,15 +179,19 @@ async function* streamTurn(ctx, request, lifetime, route, extra = {}) {
   if (!agent) throw new Error('请先在 ORAC 工作区中新建 ' + route.name + ' 会话。');
   const cancel = new AbortController();
   const signal = AbortSignal.any([cancel.signal, lifetime, request.signal].filter(Boolean));
-  const prompt = await promptOf(ctx, request.messages, route.name, signal);
+  const prompt = await promptOf(ctx, request, route, signal);
+  signal.throwIfAborted();
   const queue = createQueue();
   const activity = extra.activity;
+  // ORAC renders agent tool activity as cards under the turn and in the live
+  // dock, so by default none of it is folded into the chat stream.
+  const toolActivity = normalizeToolActivity(extra.toolActivity);
   const turnNumber = Math.max(1, (agent.session.snapshotEvents?.() ?? []).filter(e => e.type === 'turn/start').length);
   activity?.startTurn(request.sessionId, turnNumber, route.provider);
 
   let failure;
-  signal.throwIfAborted();
-  const done = route.run({
+  let outcome = 'aborted';
+  const done = Promise.resolve().then(() => route.run({
     sessionId: request.sessionId,
     workspace: agent.session.header.cwd,
     model: request.model,
@@ -165,7 +201,7 @@ async function* streamTurn(ctx, request, lifetime, route, extra = {}) {
   }, {
     emit: event => queue.push(event),
     ...interactions(ctx, agent, route.name, activity),
-  })
+  }))
     .catch(error => { failure = error; }).finally(() => queue.close());
 
   // Tool progress in the LLM stream is display-only. Emitting DSH tool-call blocks
@@ -192,18 +228,24 @@ async function* streamTurn(ctx, request, lifetime, route, extra = {}) {
         };
         continue;
       }
+      if (event.type === 'turn-diff') {
+        activity?.recordTurnDiff?.(request.sessionId, turnNumber, event.patch);
+        continue;
+      }
       if (event.type === 'title') {
         maybeApplyTitle(agent, event.title);
         continue;
       }
       let delta = event.text;
-      const type = event.type === 'text' ? 'text' : 'reasoning';
+      let type = event.type === 'text' ? 'text' : 'reasoning';
       if (event.type === 'tool') {
         activity?.recordTool(request.sessionId, turnNumber, route.provider, event);
+        if (toolActivity === 'off') continue;
         if (event.statusChanged === false) continue;
         const state = toolStates[event.status];
         if (!state) continue;
         delta = '\n' + event.name + ' · ' + state + '\n';
+        if (toolActivity === 'text') type = 'text';
       } else if (event.type === 'text') {
         // A completed item repeats the full answer. Its deltas may be split
         // across several blocks by concurrent progress notifications.
@@ -232,11 +274,16 @@ async function* streamTurn(ctx, request, lifetime, route, extra = {}) {
     if (failure) throw failure;
     if (!block) throw new Error(route.name + ' 未返回内容，请检查连接状态。');
     if (usage) yield { type: 'usage', usage };
+    outcome = 'completed';
     yield { type: 'finish', reason: { kind: 'stop' } };
+  } catch (error) {
+    if (!signal.aborted) outcome = 'error';
+    throw error;
   } finally {
+    // Cancelling outstanding work during cleanup must not change the outcome.
     cancel.abort();
     await done;
-    activity?.finishTurn(request.sessionId, turnNumber, signal.aborted ? 'aborted' : failure ? 'error' : 'completed');
+    await activity?.finishTurn(request.sessionId, turnNumber, outcome, route.errorCode);
   }
 }
 

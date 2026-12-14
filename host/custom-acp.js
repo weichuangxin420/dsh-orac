@@ -7,14 +7,15 @@
  * approval, tool cards, mode switching, and disk-cached model catalog.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
-import { accessSync, constants, readFileSync, statSync } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { AcpClient } from './acp.js';
 import { clampEffort, groupModels, normalizeEffort } from './antigravity.js';
+import { findExecutable, saveJsonAtomic } from './cli-utils.js';
 import { createAgentAdapter, registerPicker } from './route.js';
 import { usageOf } from './turns.js';
 
@@ -23,40 +24,14 @@ const IDLE_MS = 5 * 60_000;
 const CACHE_MS = 15 * 60_000;
 const VALID_SLUG = /^[a-z0-9][a-z0-9-]{0,31}$/u;
 const VALID_ID = id => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,199}$/u.test(id);
-const RESERVED_IDS = new Set(['minimax', 'minimax-code', 'codex', 'codex-bridge', 'antigravity', 'antigravity-cli', 'native', 'dsh']);
+const RESERVED_IDS = new Set([
+  'minimax', 'minimax-code', 'codex', 'codex-bridge', 'antigravity', 'antigravity-cli',
+  'claude-code-cli', 'codex-cli', 'native', 'dsh',
+]);
 const EFFORT_LABELS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' };
 
 export function resolveExecutable(configured) {
-  if (typeof configured !== 'string' || !configured.trim()) return undefined;
-  const name = configured.trim();
-  const folders = [
-    ...String(process.env.PATH ?? '').split(path.delimiter),
-    path.join(os.homedir(), '.local', 'bin'),
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-  ];
-  const files = path.isAbsolute(name)
-    ? [name]
-    : folders.filter(folder => path.isAbsolute(folder)).map(folder => path.join(folder, name));
-  return files.find(file => {
-    try {
-      accessSync(file, constants.X_OK);
-      return statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  });
-}
-
-async function saveJsonAtomic(file, value) {
-  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temp = file + '.' + randomUUID() + '.tmp';
-  try {
-    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
-    await rename(temp, file);
-  } finally {
-    await rm(temp, { force: true }).catch(() => {});
-  }
+  return findExecutable(configured, [], { includeNvm: false });
 }
 
 function normalizeSpec(raw) {

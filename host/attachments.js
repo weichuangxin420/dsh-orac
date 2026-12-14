@@ -91,13 +91,15 @@ export async function readImageBlock(attachments, block, signal) {
  * Resolve one DSH `file` content block into either an inlined UTF-8 text block
  * (for small text files) or a metadata/path reference handle.
  */
-export async function readFileBlock(attachments, block, signal) {
+export async function readFileBlock(attachments, block, signal, { separateFiles = false } = {}) {
   const att = block?.attachment;
   const name = typeof att?.name === 'string' && att.name.trim()
     ? att.name.trim()
     : (typeof block?.path === 'string' && block.path.trim() ? block.path.trim() : '');
   if (!name) return null;
 
+  // Bridge accepts text files separately from its 12,000-character message.
+  const asText = text => separateFiles ? { name, text } : `[附件: ${name}]\n\`\`\`\n${text}\n\`\`\``;
   const canInline = typeof att?.bytes !== 'number' || att.bytes <= MAX_INLINE_FILE_BYTES;
   if (attachments && att && canInline) {
     try {
@@ -115,7 +117,7 @@ export async function readFileBlock(attachments, block, signal) {
         if (!overflow && chunks.length > 0) {
           const buf = Buffer.concat(chunks, total);
           if (!buf.includes(0)) {
-            return `[附件: ${name}]\n\`\`\`\n${buf.toString('utf8')}\n\`\`\``;
+            return asText(buf.toString('utf8'));
           }
         }
       } else if (att.attachmentId) {
@@ -124,7 +126,7 @@ export async function readFileBlock(attachments, block, signal) {
           const raw = await reader.call(attachments, att.attachmentId);
           const buf = toBuffer(raw);
           if (buf && buf.length <= MAX_INLINE_FILE_BYTES && !buf.includes(0)) {
-            return `[附件: ${name}]\n\`\`\`\n${buf.toString('utf8')}\n\`\`\``;
+            return asText(buf.toString('utf8'));
           }
         }
       }

@@ -1,4 +1,4 @@
-import { CODEX, createAgentAdapter, registerPicker } from './route.js';
+import { CODEX, createAgentAdapter, preserveCodexFiles, registerPicker } from './route.js';
 
 export { CODEX };
 const defaultModel = { provider: CODEX, id: 'codex', name: 'VPS Codex', inputModalities: ['text', 'image'] };
@@ -30,6 +30,8 @@ export function codexAdapter(ctx, lifetime, extra = {}) {
 
   return createAgentAdapter(ctx, lifetime, {
     provider: CODEX, name: 'VPS Codex', errorCode: 'CODEX_BRIDGE_ERROR',
+    // Older bridges ignore unknown fields, so retain inline text for them.
+    separateFiles: ctx.codexBridgeSessions.supportsFiles === true,
     async listModels() {
       if (!ctx.codexBridgeSessions.profiles().length) return [];
       const extras = discovered().map(describeCodexModel);
@@ -41,7 +43,7 @@ export function codexAdapter(ctx, lifetime, extra = {}) {
       if (found) return describeCodexModel(found);
       throw new Error('未知的 VPS Codex 路由。');
     },
-    run({ sessionId, workspace, model, reasoningEffort, signal, text, images }, hooks) {
+    run({ sessionId, workspace, model, reasoningEffort, signal, text, images, files }, hooks) {
       return ctx.codexBridgeSessions.run({
         sessionId,
         workspace,
@@ -49,6 +51,7 @@ export function codexAdapter(ctx, lifetime, extra = {}) {
         ...(reasoningEffort ? { effort: reasoningEffort } : {}),
         signal,
         text,
+        ...(files.length ? { files } : {}),
         images: images.map(image => ({
           dataUrl: 'data:' + image.mimeType + ';base64,' + image.data,
           ...(image.name ? { name: image.name } : {}),
@@ -61,6 +64,7 @@ export function codexAdapter(ctx, lifetime, extra = {}) {
 export function registerCodex(ctx, extra = {}) {
   const lifetime = new AbortController();
   ctx.effect(() => () => lifetime.abort());
+  if (ctx.codexBridgeSessions.supportsFiles === true) ctx.on('llm/stream', preserveCodexFiles);
   if (typeof ctx.codexBridgeSessions.onCatalogChange === 'function') {
     ctx.effect(() => ctx.codexBridgeSessions.onCatalogChange(() => {
       try { ctx.emit?.('llm/adapters-updated'); } catch { /* ignore */ }

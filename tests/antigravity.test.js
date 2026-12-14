@@ -6,9 +6,101 @@ import path from 'node:path';
 
 import { AcpError } from '../host/acp.js';
 import { createAntigravity, findAntigravity, groupModels, registerAntigravity } from '../host/antigravity.js';
+import { antigravityLimits } from '../host/quota.js';
 import { ANTIGRAVITY } from '../host/route.js';
 
 const user = text => ({ role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text }] });
+
+function usageResponse(groups) {
+  return { status: 'SUCCESS', command: { name: 'usage', data: { groups } }, response: 'unused output' };
+}
+
+test('agy usage converts remaining fractions, preserves zero and filters invalid or expired buckets', () => {
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const response = usageResponse([
+    { name: 'Gemini Models', description: 'unused', buckets: [
+      { window: 'weekly', remaining_fraction: 0.384, reset_time: '2026-12-18T08:54:06Z' },
+      { window: '5h', remaining_fraction: 0.928, reset_time: '2026-12-13T17:22:07Z' },
+    ] },
+    { name: 'Claude and GPT models', buckets: [
+      { window: 'weekly', remaining_fraction: 1 },
+      { window: '5h', remaining_fraction: 0 },
+    ] },
+    { name: 'invalid', buckets: [
+      { window: 'weekly', remaining_fraction: 0.6, reset_time: '2026-12-13T12:00:00Z' },
+      { window: '5h', remaining_fraction: 0.4, reset_time: 'bad date' },
+      { window: '5h', remaining_fraction: -0.1 }, { window: 'weekly', remaining_fraction: 2 },
+      { window: 'daily', remaining_fraction: 0.7 }, { window: '5h', remaining_fraction: null }, null,
+    ] }, null,
+  ]);
+  assert.deepEqual(antigravityLimits(response, now), [
+    { name: 'Gemini Models',
+      primary: { remainingPercent: 93, resetsAt: Date.parse('2026-12-13T17:22:07Z') },
+      secondary: { remainingPercent: 38, resetsAt: Date.parse('2026-12-18T08:54:06Z') } },
+    { name: 'Claude and GPT models',
+      primary: { remainingPercent: 0, resetsAt: null }, secondary: { remainingPercent: 100, resetsAt: null } },
+  ]);
+  assert.deepEqual(antigravityLimits({ ...response, status: 'ERROR' }, now), []);
+  assert.deepEqual(antigravityLimits(null), []);
+});
+
+test('Antigravity quota reads require a binding, coalesce per account and never start ACP or persist account data', async t => {
+  const tmp = await makeTemp('orac-agy-quota-');
+  const gate = Promise.withResolvers();
+  let reads = 0;
+  let pushes = 0;
+  const route = createAntigravity({
+    directory: tmp.bindings, command: '/fake/agy', onQuotaChange: () => pushes++,
+    makeClient: () => assert.fail('usage must not open a conversation'),
+    usage: async (bin, signal) => {
+      reads++;
+      assert.equal(bin, '/fake/agy');
+      assert.equal(signal, route.signal);
+      if (reads === 1) await gate.promise;
+      if (reads === 3) throw new Error('not logged in, private diagnostics');
+      if (reads === 4) throw new Error('unknown subcommand usage');
+      if (reads === 5) throw Object.assign(new Error('command failed'), {
+        stderr: 'W1213 20:50:32.000000 auth: not logged in\nrequest timeout',
+      });
+      if (reads === 6) throw Object.assign(new Error('not logged in'), { killed: true, signal: 'SIGTERM' });
+      if (reads === 7) return { status: 'ERROR', response: 'Please run agy login' };
+      return usageResponse([{ name: 'Gemini Models', buckets: [{ window: '5h', remaining_fraction: 0.1 * reads }] }]);
+    },
+  });
+  t.after(async () => { route.dispose(); await tmp.cleanup(); });
+  await assert.rejects(route.refreshQuota('native'), /绑定/);
+  for (const sessionId of ['a', 'b']) await route.bind({ sessionId, workspace: tmp.workspace });
+  assert.equal((await route.sessionInfo('a')).quota, undefined);
+  assert.equal(reads, 0);
+  const pending = Promise.all([route.refreshQuota('a'), route.refreshQuota('b')]);
+  await new Promise(resolve => setTimeout(resolve, 35));
+  gate.resolve();
+  assert.deepEqual(await pending, [true, true]);
+  assert.equal(pushes, 1);
+  assert.equal(await route.refreshQuota('b', false), true);
+  assert.equal(reads, 1);
+  assert.equal((await route.sessionInfo('b')).quota.groups[0].primary.remainingPercent, 10);
+  assert.equal(await route.refreshQuota('a'), true);
+  assert.equal((await route.sessionInfo('b')).quota.groups[0].primary.remainingPercent, 20);
+  assert.equal(await route.refreshQuota('b'), false);
+  const failed = (await route.sessionInfo('a')).quota;
+  assert.equal(failed.error, 'login');
+  assert.deepEqual(failed.groups, []);
+  assert.doesNotMatch(JSON.stringify(failed), /private/);
+  assert.equal(await route.refreshQuota('a', false), false);
+  assert.equal(reads, 3);
+  assert.equal(await route.refreshQuota('a'), false);
+  assert.equal((await route.sessionInfo('a')).quota.error, 'unsupported');
+  for (const reason of ['timeout', 'timeout', 'login']) {
+    assert.equal(await route.refreshQuota('a'), false);
+    assert.equal((await route.sessionInfo('a')).quota.error, reason);
+  }
+  assert.equal(await route.refreshQuota('b'), true);
+  assert.equal((await route.sessionInfo('a')).quota.error, undefined);
+  const reopened = createAntigravity({ directory: tmp.bindings, command: '/fake/agy' });
+  assert.equal((await reopened.sessionInfo('a')).quota, undefined);
+  reopened.dispose();
+});
 
 async function makeTemp(prefix) {
   const root = await mkdtemp(path.join(os.tmpdir(), prefix));
@@ -122,7 +214,7 @@ test('findAntigravity resolves an executable file and rejects missing or non-exe
     const bin = path.join(tmp.root, 'agy');
     await writeFile(bin, '#!/bin/sh\nexit 0\n');
     await chmod(bin, 0o644);
-    assert.equal(findAntigravity(bin), undefined, 'non-executable file is ignored');
+    if (process.platform !== 'win32') assert.equal(findAntigravity(bin), undefined, 'non-executable file is ignored');
     await chmod(bin, 0o755);
     assert.equal(findAntigravity(bin), bin);
     assert.equal(findAntigravity(tmp.root), undefined, 'directories are ignored');
@@ -715,7 +807,7 @@ test('clamps unsupported reasoningEffort to nearest variant and filters listHist
   const linkDir = path.join(tmp.root, 'work-link');
   await mkdir(otherDir, { recursive: true });
   const { symlink } = await import('node:fs/promises');
-  await symlink(tmp.workspace, linkDir);
+  await symlink(tmp.workspace, linkDir, process.platform === 'win32' ? 'junction' : 'dir');
   try {
     const factory = fakeClientFactory({
       availableModels: [

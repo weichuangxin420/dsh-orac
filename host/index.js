@@ -8,8 +8,9 @@
  * and serves structured tool activity, approvals, session mode controls, and history import.
  */
 
+import manifest from '../package.json' with { type: 'json' };
 import { randomUUID } from 'node:crypto';
-import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -18,10 +19,13 @@ import { createActivityStore } from './activity.js';
 import { PROVIDER, createAdapter } from './adapter.js';
 import { registerAntigravity } from './antigravity.js';
 import { registerClaudeCode } from './claude-code.js';
+import { isExecutableFile, nvmBinDirs } from './cli-utils.js';
 import { registerCodexCli } from './codex-cli.js';
 import { registerCodex } from './codex.js';
 import { registerCustomAcpAgents } from './custom-acp.js';
+import { diagnostics } from './diagnostics.js';
 import { unifiedDiff } from './diff.js';
+import { existingImports } from './history.js';
 import { mirrorSessions } from './importer.js';
 import { ANTIGRAVITY, CLAUDE_CODE, CODEX, CODEX_CLI, isFullAccessPreset, registerPicker } from './route.js';
 import { defaultSessionRoot } from './session-store.js';
@@ -37,44 +41,32 @@ const BASE = '/api/dsh-orac';
 const DEFAULT_MODEL = 'minimax/MiniMax-M4';
 const DEFAULT_SYNC_MINUTES = 10;
 
-/** Pick the `mcode` executable: configured, then nvm, then PATH. */
+/** Pick the `mcode` executable: configured, then nvm (semver desc), then PATH. */
 function resolveCommand(config) {
   if (typeof config.command === 'string' && config.command.length > 0) return config.command;
-  const candidates = [];
-  const nvmRoot = path.join(os.homedir(), '.nvm', 'versions', 'node');
-  try {
-    const versions = readdirSync(nvmRoot).sort().reverse();
-    for (const version of versions) candidates.push(path.join(nvmRoot, version, 'bin', 'mcode'));
-  } catch {
-    // nvm is optional
-  }
-  candidates.push(
+  const candidates = [
+    ...nvmBinDirs().map(dir => path.join(dir, 'mcode')),
     path.join(os.homedir(), '.local', 'bin', 'mcode'),
     '/opt/homebrew/bin/mcode',
     '/usr/local/bin/mcode',
     '/usr/bin/mcode',
-  );
+  ];
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;
   }
   return 'mcode';
 }
 
-function hasExecutable(command) {
+const EXECUTABLE_CACHE_MS = 5_000;
+
+function checkExecutableOnPath(command) {
   if (typeof command !== 'string' || command.length === 0) return false;
   const files = path.isAbsolute(command)
     ? [command]
     : String(process.env.PATH ?? '').split(path.delimiter)
       .filter((folder) => path.isAbsolute(folder))
       .map((folder) => path.join(folder, command));
-  return files.some((file) => {
-    try {
-      accessSync(file, constants.X_OK);
-      return statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  });
+  return files.some(isExecutableFile);
 }
 
 async function sessionFormatVersion(persistence) {
@@ -101,6 +93,17 @@ export function apply(ctx, config = {}) {
       // logging must never break the plugin
     }
   };
+  const executableCache = new Map();
+  function hasExecutable(target, { fresh = false } = {}) {
+    if (typeof target !== 'string' || target.length === 0) return false;
+    const now = Date.now();
+    const cached = executableCache.get(target);
+    if (!fresh && cached && now - cached.at < EXECUTABLE_CACHE_MS) return cached.ok;
+    const ok = checkExecutableOnPath(target);
+    executableCache.set(target, { ok, at: now });
+    if (executableCache.size > 32) executableCache.delete(executableCache.keys().next().value);
+    return ok;
+  }
   const command = resolveCommand(config);
   const permissionMode = typeof config.permissionMode === 'string' ? config.permissionMode : 'auto';
   const activity = createActivityStore({
@@ -202,6 +205,7 @@ export function apply(ctx, config = {}) {
   const adapter = createAdapter({
     acp,
     activity,
+    toolActivity: config.toolActivity,
     turnNumberOf: (dshSessionId) => {
       const agent = agentsService?.get?.(dshSessionId);
       const turns = (agent?.session?.snapshotEvents?.() ?? []).filter(e => e.type === 'turn/start').length;
@@ -312,10 +316,10 @@ export function apply(ctx, config = {}) {
   ctx.llm.registerAdapter([PROVIDER], adapter);
   ctx.inject(['agents', 'workspaceRegistry'], child => {
     agentsService = child.agents;
-    agyRoute = registerAntigravity(child, config, { activity });
-    claudeRoute = registerClaudeCode(child, config, { activity });
-    codexCliRoute = registerCodexCli(child, config, { activity });
-    customAcp = registerCustomAcpAgents(child, config, { activity });
+    agyRoute = registerAntigravity(child, config, { activity, toolActivity: config.toolActivity });
+    claudeRoute = registerClaudeCode(child, config, { activity, toolActivity: config.toolActivity });
+    codexCliRoute = registerCodexCli(child, config, { activity, toolActivity: config.toolActivity });
+    customAcp = registerCustomAcpAgents(child, config, { activity, toolActivity: config.toolActivity });
     antigravityStatus = () => agyRoute.status();
     claudeStatus = () => claudeRoute.status();
     codexCliStatus = () => codexCliRoute.status();
@@ -367,11 +371,12 @@ export function apply(ctx, config = {}) {
   // The picker and MiniMax continue to work without the SSH bridge installed.
   ctx.inject(['codexBridgeSessions', 'agents', 'workspaceRegistry'], (child) => {
     codexService = child.codexBridgeSessions;
-    registerCodex(child, { activity });
+    registerCodex(child, { activity, toolActivity: config.toolActivity });
     codexStatus = () => ({ available: true, connections: child.codexBridgeSessions.profiles().length });
     if (typeof child.codexBridgeSessions.onMetaChange === 'function') {
       child.effect(() => child.codexBridgeSessions.onMetaChange((detail) => {
-        if (detail?.sessionId) activity.notify(detail.sessionId);
+        if (detail?.alias) activity.notifyAll({ codexAlias: detail.alias });
+        else if (detail?.sessionId) activity.notify(detail.sessionId, { codex: true, contextOnly: detail.contextOnly });
         else activity.notifyAll();
       }));
     }
@@ -403,6 +408,7 @@ export function apply(ctx, config = {}) {
       await claudeRoute?.pruneBindings(validIds);
       await codexCliRoute?.pruneBindings(validIds);
       await customAcp?.pruneBindings(validIds);
+      await codexService?.prune?.(validIds);
     } catch {
       // Pruning is best-effort housekeeping.
     }
@@ -418,6 +424,7 @@ export function apply(ctx, config = {}) {
     disposed = true;
     liveMiniMax.clear();
     acp.stop();
+    return activity.dispose();
   });
 
   // Mirroring needs the workspace registry, which some profiles (for example
@@ -448,7 +455,7 @@ export function apply(ctx, config = {}) {
     requestBody: 'buffered',
     fetch: () => Promise.resolve(Response.json({
       ok: true,
-      version: '0.3.1',
+      version: manifest.version,
       provider: PROVIDER,
       sessionRoot,
       watching,
@@ -476,27 +483,63 @@ export function apply(ctx, config = {}) {
     })),
   }));
 
-  async function buildActivityPayload(sessionId) {
-    const snap = await activity.snapshot(sessionId);
-    const [agyInfo, codexInfo, claudeInfo, codexCliInfo, customInfo] = await Promise.all([
-      agyRoute?.sessionInfo(sessionId).catch(() => null),
-      codexService?.info?.(sessionId).catch(() => null),
-      claudeRoute?.sessionInfo(sessionId).catch(() => null),
-      codexCliRoute?.sessionInfo(sessionId).catch(() => null),
-      customAcp?.sessionInfo(sessionId).catch(() => null),
-    ]);
-    return {
-      ok: true,
-      ...snap,
-      meta: {
-        antigravity: agyInfo ?? null,
-        codex: codexInfo ?? null,
-        claudeCode: claudeInfo ?? null,
-        codexCli: codexCliInfo ?? null,
-        custom: customInfo ?? null,
-      },
+  // Version probes run only on an explicit diagnostic request, never on
+  // the settings card's recurring status poll.
+  let probing;
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: BASE + '/diagnostics',
+    methods: ['GET'],
+    requestBody: 'buffered',
+    async fetch() {
+      probing ??= diagnostics({
+        command, config, directory: path.join(ctx.profileContext.dir, 'dsh-orac'), activity, bridge: codexService,
+      }).finally(() => { probing = undefined; });
+      return Response.json({ ok: true, ...await probing }, { headers: { 'Cache-Control': 'no-store' } });
+    },
+  }));
+
+  // Snapshot order is shared by HTTP and SSE. Metadata lookups may finish
+  // out of order, and a reloaded host starts a new sequence.
+  const activityEpoch = randomUUID();
+  let activityRevision = 0;
+  async function buildActivityPayload(sessionId, compact = false, changes) {
+    const revision = ++activityRevision;
+    const fullMeta = !changes || changes.meta;
+    const lookups = {
+      antigravity: () => agyRoute?.sessionInfo(sessionId),
+      codex: () => codexService?.info?.(sessionId, { skipModels: !fullMeta && !!changes?.knownAlias }),
+      claudeCode: () => claudeRoute?.sessionInfo(sessionId),
+      codexCli: () => codexCliRoute?.sessionInfo(sessionId),
+      custom: () => customAcp?.sessionInfo(sessionId),
     };
+    const keys = fullMeta ? Object.keys(lookups) : [...changes.providers];
+    const [snap, entries] = await Promise.all([
+      !changes || changes.turns.size || changes.approvals
+        ? activity.snapshot(sessionId, { compact, changes }) : { sessionId },
+      Promise.all(keys.map(async key => {
+        try { return [key, await lookups[key]() ?? null]; }
+        catch { return [key, null]; }
+      })),
+    ]);
+    return { ok: true, ...snap, activityEpoch, revision, meta: Object.fromEntries(entries) };
   }
+
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: BASE + '/activity/detail',
+    methods: ['GET'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      const params = new URL(request.url).searchParams;
+      const id = params.get('sessionId');
+      const turn = params.get('turn');
+      const toolId = params.get('toolId');
+      const snap = id && /^\d+$/.test(turn) && toolId ? await activity.snapshot(id) : null;
+      const tool = snap?.turns[turn]?.tools.find(item => item.id === toolId);
+      return Response.json(tool ? { ok: true, tool } : { ok: false }, {
+        status: tool ? 200 : 404, headers: { 'Cache-Control': 'no-store' },
+      });
+    },
+  }));
 
   // Structured tool cards, diffs, pending approval details & session metadata.
   ctx.effect(() => ctx.connection.fetch.register({
@@ -508,7 +551,7 @@ export function apply(ctx, config = {}) {
       try {
         const sessionId = new URL(request.url).searchParams.get('sessionId') ?? '';
         if (!sessionId) return Response.json({ ok: false, error: 'Missing sessionId.' }, { status: 400, headers });
-        return Response.json(await buildActivityPayload(sessionId), { headers });
+        return Response.json(await buildActivityPayload(sessionId, new URL(request.url).searchParams.get('v') === '2'), { headers });
       } catch (error) {
         return Response.json({ ok: false, error: error instanceof Error ? error.message : String(error) }, { status: 400, headers });
       }
@@ -524,6 +567,32 @@ export function apply(ctx, config = {}) {
     return JSON.parse(raw);
   }
 
+  ctx.effect(() => ctx.connection.fetch.register({
+    path: BASE + '/quota/refresh',
+    methods: ['POST'],
+    requestBody: 'buffered',
+    async fetch(request) {
+      const headers = { 'Cache-Control': 'no-store' };
+      try {
+        const { sessionId, provider, automatic } = await readJsonBody(request);
+        const route = provider === CODEX ? codexService : provider === CODEX_CLI ? codexCliRoute
+          : provider === ANTIGRAVITY ? agyRoute : null;
+        if (!sessionId || typeof sessionId !== 'string' || !route?.refreshQuota) throw new Error('额度查询不可用。');
+        if (provider === ANTIGRAVITY) {
+          const refreshed = await route.refreshQuota(sessionId, automatic !== true);
+          // A cache hit has no SSE event. Return the same bounded snapshot on
+          // the request so the initiating dock never has to wait for a push.
+          const quota = (await route.sessionInfo(sessionId))?.quota;
+          return Response.json({ ok: true, refreshed, activityEpoch, quota }, { headers });
+        }
+        const refreshed = await route.refreshQuota(sessionId);
+        return Response.json({ ok: true, refreshed }, { headers });
+      } catch {
+        return Response.json({ ok: false, error: '无法刷新额度。' }, { status: 400, headers });
+      }
+    },
+  }));
+
   const sseCleanups = new Set();
 
   // Real-time Server-Sent Events stream for live tool progress, diffs, approvals, and mode updates.
@@ -537,11 +606,19 @@ export function apply(ctx, config = {}) {
         if (!sessionId) {
           return Promise.resolve(Response.json({ ok: false, error: 'Missing sessionId.' }, { status: 400 }));
         }
+        const compact = new URL(request.url).searchParams.get('v') === '2';
+        const newBatch = () => ({ turns: new Map(), files: new Set(), providers: new Set() });
+        let batch = newBatch();
+        let sending = false;
+        let queued = false;
         const encoder = new TextEncoder();
         let closed = false;
         let debounce = null;
         let keepalive = null;
         let unsubscribe = null;
+        let codexAlias;
+        let antigravityBound;
+        let sentRevision = 0;
         let onAbort = null;
         let cleanup = null;
 
@@ -560,16 +637,63 @@ export function apply(ctx, config = {}) {
             sseCleanups.add(cleanup);
             const push = () => {
               if (closed) return;
-              void buildActivityPayload(sessionId).then(payload => {
-                if (closed) return;
+              // Each delta is based on the last successfully sent frame. Keep
+              // accumulating new changes while metadata lookups are in flight.
+              if (compact && sending) { queued = true; return; }
+              sending = true;
+              const changes = compact && sentRevision ? batch : undefined;
+              if (changes) changes.knownAlias = changes.connection ? null : codexAlias;
+              batch = newBatch();
+              void buildActivityPayload(sessionId, compact, changes).then(payload => {
+                if (closed || payload.revision <= sentRevision) return;
+                if (changes) payload.baseRevision = sentRevision;
+                const info = payload.meta.codex;
+                if (changes?.knownAlias && !changes.meta && info?.alias === changes.knownAlias) {
+                  // Existing v2 clients merge this partial record into the known
+                  // binding. A context reading also leaves the host catalog intact.
+                  payload.quotaOnly = true;
+                  payload.meta.codex = {
+                    rateLimits: info.rateLimits ?? null, rateLimitsReadAt: info.rateLimitsReadAt ?? null,
+                    contextUsage: info.contextUsage ?? null,
+                  };
+                }
+                sentRevision = payload.revision;
+                if ('antigravity' in payload.meta) antigravityBound = !!payload.meta.antigravity;
+                // A temporarily unavailable binding must be able to recover
+                // on the next alias update, even while the session is idle.
+                if (!payload.quotaOnly && 'codex' in payload.meta) {
+                  codexAlias = payload.meta.codex?.alias
+                    ?? (payload.agent && payload.agent !== CODEX ? null : undefined);
+                }
                 try {
                   controller.enqueue(encoder.encode(`event: activity\ndata: ${JSON.stringify(payload)}\n\n`));
                 } catch {
                   cleanup();
                 }
-              }).catch(() => {});
+              }).catch(() => {
+                if (compact) cleanup(); // Reconnect with a new full snapshot.
+              }).finally(() => {
+                sending = false;
+                if (queued) { queued = false; push(); }
+              });
             };
-            const schedule = () => {
+            const schedule = detail => {
+              if (detail?.codexAlias && codexAlias !== undefined && detail.codexAlias !== codexAlias) return;
+              if (detail?.antigravity && antigravityBound === false) return;
+              if (compact) {
+                if (detail?.turn != null) {
+                  const key = String(detail.turn);
+                  if (detail.files) batch.files.add(key);
+                  if (!batch.turns.has(key)) batch.turns.set(key, new Set());
+                  for (const id of detail.toolIds ?? []) batch.turns.get(key).add(id);
+                }
+                if (detail?.approvals) batch.approvals = true;
+                if (detail?.codex && !detail.contextOnly) batch.connection = true;
+                if (detail?.codexAlias || detail?.codex) batch.providers.add('codex');
+                else if (detail?.codexCli) batch.providers.add('codexCli');
+                else if (detail?.antigravity) batch.providers.add('antigravity');
+                else if (!detail || detail.meta) batch.meta = true;
+              }
               if (closed || debounce !== null) return;
               debounce = setTimeout(() => {
                 debounce = null;
@@ -730,7 +854,20 @@ export function apply(ctx, config = {}) {
     },
   }));
 
-  // List existing terminal Antigravity sessions for a workspace.
+  const imports = new Set();
+  function historyRoute(agent) {
+    const route = agent === 'antigravity' ? agyRoute : agent === 'claude-code' ? claudeRoute
+      : agent === 'codex-cli' ? codexCliRoute : null;
+    if (!route) throw new Error('该助手暂不支持终端历史会话。');
+    return route;
+  }
+
+  async function knownImports(agent, workspace) {
+    const dir = path.join(ctx.profileContext.dir, 'dsh-orac', agent);
+    return existingImports(dir, workspace.path, await ctx.sessionPersistence.list());
+  }
+
+  // Terminal sessions are scoped to the selected provider and workspace.
   ctx.effect(() => ctx.connection.fetch.register({
     path: BASE + '/history',
     methods: ['GET'],
@@ -743,9 +880,9 @@ export function apply(ctx, config = {}) {
         const workspaceId = params.get('workspaceId') || '';
         const workspace = workspaces?.get?.(workspaceId);
         if (!workspace?.path) throw new Error('请先选择有效的工作区。');
-        if (agent !== 'antigravity') throw new Error('暂不支持列出该助手的历史会话。');
-        if (!agyRoute) throw new Error('Antigravity CLI 暂不可用。');
-        const sessions = await agyRoute.listHistory(workspace.path);
+        const route = historyRoute(agent);
+        const [items, known] = await Promise.all([route.listHistory(workspace.path), knownImports(agent, workspace)]);
+        const sessions = items.map(item => ({ ...item, imported: known.has(item.sessionId) }));
         return Response.json({ ok: true, sessions }, { headers });
       } catch (error) {
         return Response.json({ ok: false, error: error instanceof Error ? error.message : String(error) }, { status: 400, headers });
@@ -753,22 +890,37 @@ export function apply(ctx, config = {}) {
     },
   }));
 
-  // Import & bind an existing Antigravity terminal session as a native DSH session.
+  // Bind the original terminal session ID. Never start a replacement thread.
   ctx.effect(() => ctx.connection.fetch.register({
     path: BASE + '/history/import',
     methods: ['POST'],
     requestBody: 'buffered',
     async fetch(request) {
       const headers = { 'Cache-Control': 'no-store' };
+      let lock;
       try {
-        if (!agyRoute) throw new Error('Antigravity CLI 暂不可用。');
         const body = await readJsonBody(request);
         const workspace = workspaces?.get?.(body?.workspaceId);
         if (!workspace?.path) throw new Error('请先选择有效的工作区。');
-        const agySessionId = body?.agySessionId;
-        if (typeof agySessionId !== 'string' || !agySessionId) throw new Error('缺少 Antigravity 会话 ID。');
-        const loaded = await agyRoute.loadHistory(agySessionId, workspace.path);
-        const modelId = loaded.defaultModel || 'agy-default';
+        const agent = body.agent || 'antigravity';
+        const route = historyRoute(agent);
+        const externalId = body.externalId ?? body.agySessionId;
+        if (typeof externalId !== 'string' || !externalId) throw new Error('缺少终端会话 ID。');
+        const key = JSON.stringify([agent, externalId]);
+        if (imports.has(key)) throw new Error('正在导入该会话，请稍后再试。');
+        lock = key;
+        imports.add(lock);
+        const bound = (await knownImports(agent, workspace)).get(externalId);
+        if (bound) {
+          if (!workspace.sessionIds?.includes?.(bound)) await workspace.attachSession(bound);
+          return Response.json({ ok: true, sessionId: bound, existing: true }, { headers });
+        }
+        if (agent === 'antigravity' && !(await route.listHistory(workspace.path)).some(s => s.sessionId === externalId)) {
+          throw new Error('当前工作区中没有此 Antigravity 会话。');
+        }
+        const loaded = await route.loadHistory(externalId, workspace.path);
+        const modelId = loaded.defaultModel || (agent === 'claude-code' ? 'claude-default'
+          : agent === 'codex-cli' ? 'codex-cli-default' : 'agy-default');
         const version = await sessionFormatVersion(ctx.sessionPersistence);
         const dshSessionId = randomUUID();
         const header = {
@@ -789,7 +941,7 @@ export function apply(ctx, config = {}) {
             startSeq: 0,
             startTime: Date.now() - turns.length * 1000,
             modelId,
-            provider: ANTIGRAVITY,
+            provider: route.provider,
             seedSystemMessage: true,
           });
           events.push(...rendered.events);
@@ -798,11 +950,15 @@ export function apply(ctx, config = {}) {
           const firstUserSeq = rendered.events.find(e => e.type === 'user/message')?.seq ?? 0;
           const chosenTitle = typeof body.title === 'string' && body.title.trim()
             ? body.title.trim().slice(0, 80)
-            : titleFor(turns, 'Antigravity CLI 会话');
+            : titleFor(turns, route.name + ' 会话');
           events.push({ ...titleEvent(chosenTitle, firstUserSeq), seq: nextSeq++, time: nextTime++ });
         }
-        events.push({ ...modelSelectionEvent(ANTIGRAVITY, modelId), seq: nextSeq++, time: nextTime++ });
+        events.push({ ...modelSelectionEvent(route.provider, modelId), seq: nextSeq++, time: nextTime++ });
 
+        await route.bindExisting({
+          sessionId: dshSessionId, externalId, agySessionId: externalId,
+          workspace: loaded.cwd, defaultModel: loaded.defaultModel,
+        });
         const handle = await ctx.sessionPersistence.create(header);
         try {
           await handle.append(events);
@@ -810,20 +966,12 @@ export function apply(ctx, config = {}) {
         } finally {
           await handle.close();
         }
-        await agyRoute.bindExisting({
-          sessionId: dshSessionId,
-          agySessionId,
-          workspace: loaded.cwd,
-          defaultModel: loaded.defaultModel,
-        });
-        try {
-          await workspace.attachSession(dshSessionId);
-        } catch (error) {
-          log('[antigravity] attachSession failed: ' + (error instanceof Error ? error.message : String(error)));
-        }
+        await workspace.attachSession(dshSessionId);
         return Response.json({ ok: true, sessionId: dshSessionId }, { headers });
       } catch (error) {
         return Response.json({ ok: false, error: error instanceof Error ? error.message : String(error) }, { status: 400, headers });
+      } finally {
+        if (lock) imports.delete(lock);
       }
     },
   }));
@@ -885,5 +1033,6 @@ export function apply(ctx, config = {}) {
 
   ctx.effect(() => () => {
     busySessions.clear();
+    executableCache.clear();
   });
 }

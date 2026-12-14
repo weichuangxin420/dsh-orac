@@ -1,12 +1,14 @@
 import { execFile } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { accessSync, constants, readFileSync, statSync } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { AcpClient } from './acp.js';
+import { findExecutable, saveJsonAtomic } from './cli-utils.js';
+import { antigravityLimits } from './quota.js';
 import { ANTIGRAVITY, createAgentAdapter, registerPicker } from './route.js';
 import { TurnParser, usageOf } from './turns.js';
 
@@ -23,19 +25,7 @@ const missing = '未找到 Antigravity CLI，请安装 agy 或设置 antigravity
 const EFFORT_LABELS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' };
 
 export function findAntigravity(configured) {
-  const name = configured || (process.platform === 'win32' ? 'agy.exe' : 'agy');
-  const folders = [
-    ...String(process.env.PATH ?? '').split(path.delimiter),
-    path.join(os.homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin',
-  ];
-  const files = path.isAbsolute(name) ? [name]
-    : folders.filter(folder => path.isAbsolute(folder)).map(folder => path.join(folder, name));
-  return files.find(file => {
-    try {
-      accessSync(file, constants.X_OK);
-      return statSync(file).isFile();
-    } catch { return false; }
-  });
+  return findExecutable(configured, [process.platform === 'win32' ? 'agy.exe' : 'agy'], { includeNvm: false });
 }
 
 /**
@@ -177,12 +167,38 @@ function toResolvedModel(entry, contextWindow) {
   };
 }
 
+async function cliOutput(command, args, signal) {
+  const task = execute(command, args, {
+    signal, timeout: 15_000, windowsHide: true, cwd: os.homedir(), maxBuffer: 512 * 1024,
+    env: { ...process.env, PATH: [path.dirname(command), process.env.PATH].filter(Boolean).join(path.delimiter) },
+  });
+  task.child.stdin?.on('error', () => {});
+  task.child.stdin?.end();
+  return (await task).stdout;
+}
+
+function quotaFailure(cause) {
+  // A successful agy startup can log "not logged in" before the account
+  // finishes loading. Ignore those logs, and expose only a reason code.
+  if (cause?.code === 'ENOENT' || cause?.message === missing) return 'missing';
+  if (cause?.code === 'ETIMEDOUT' || (cause?.killed && cause?.signal === 'SIGTERM')) return 'timeout';
+  if (cause?.killed || cause?.signal || cause?.code === 'ABORT_ERR') return 'unavailable';
+  let message = cause?.response;
+  if (cause?.stdout) {
+    try { message = JSON.parse(cause.stdout)?.response; } catch { /* not JSON */ }
+  }
+  const text = String(message || cause?.stderr || cause?.message || '').split(/\r?\n/u)
+    .filter(line => !/^[IWEF]\d{4}\s/u.test(line)).join(' ');
+  if (/timed? ?out|deadline exceeded/i.test(text)) return 'timeout';
+  if (/not logged in|sign in|authentication required|agy login/i.test(text)) return 'login';
+  if (/unknown (?:command|subcommand|flag)|flag provided but not defined/i.test(text)) return 'unsupported';
+  return 'unavailable';
+}
+
 // agy models uses the same full model IDs (including reasoning level) as
 // session/set_model. No temporary conversation is needed to list them.
 async function discover(command, signal) {
-  const { stdout } = await execute(command, ['models'], {
-    signal, timeout: 15_000, windowsHide: true, cwd: os.homedir(), maxBuffer: 512 * 1024,
-  });
+  const stdout = await cliOutput(command, ['models'], signal);
   const models = [];
   for (const line of stdout.split(/\r?\n/u)) {
     const [id, label] = line.trim().split('\t');
@@ -292,17 +308,6 @@ function updates(emit, onMeta) {
   };
 }
 
-async function saveJsonAtomic(file, value) {
-  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temp = file + '.' + randomUUID() + '.tmp';
-  try {
-    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
-    await rename(temp, file);
-  } finally {
-    await rm(temp, { force: true }).catch(() => {});
-  }
-}
-
 /** One ACP child per active DSH session. Only IDs, workspace bindings, modes and model catalog are durable. */
 export function createAntigravity({
   directory,
@@ -311,6 +316,8 @@ export function createAntigravity({
   onCatalogChange,
   makeClient = options => new AcpClient(options),
   list = discover,
+  usage = async (bin, signal) => JSON.parse(await cliOutput(bin, ['usage', '--json'], signal)),
+  onQuotaChange,
   idleMs = IDLE_MS,
 }) {
   let command = initialCommand;
@@ -326,6 +333,9 @@ export function createAntigravity({
   let contextWindow = 0;
   let lastSavedCatalog = '';
   let refreshing;
+  let quota;
+  let readingQuota;
+  let quotaFreshUntil = 0;
 
   // Hydrate persisted model catalog synchronously on startup so restarted DSH
   // sessions see the full model list immediately without spawning the CLI.
@@ -388,6 +398,38 @@ export function createAntigravity({
     if (force) freshUntil = 0;
     refreshing ??= list(bin, lifetime.signal).then(remember).finally(() => { refreshing = undefined; });
     await refreshing;
+  }
+
+  // The CLI account owns the quota. A session must be bound before it can
+  // request a read, but simultaneous requests share one short-lived process.
+  async function refreshQuota(sessionId, manual = true) {
+    if (!await sessionInfo(sessionId)) throw new Error('未找到 Antigravity 会话绑定。');
+    lifetime.signal.throwIfAborted();
+    if (readingQuota) return readingQuota;
+    if (!manual && Date.now() < quotaFreshUntil) return !!quota?.groups.length;
+    readingQuota = (async () => {
+      let groups = [];
+      let error;
+      try {
+        const bin = ensureCommand(true);
+        if (!bin) throw new Error(missing);
+        const response = await usage(bin, lifetime.signal);
+        groups = antigravityLimits(response);
+        if (!groups.length) error = response?.status === 'SUCCESS' ? 'unavailable' : quotaFailure(response);
+      } catch (cause) {
+        error = quotaFailure(cause);
+      }
+      if (lifetime.signal.aborted) return false;
+      const readAt = Date.now();
+      quota = { groups, readAt, error };
+      quotaFreshUntil = readAt + (error ? 15_000 : 60_000);
+      for (const group of groups) {
+        quotaFreshUntil = Math.min(quotaFreshUntil, group.primary?.resetsAt ?? Infinity, group.secondary?.resetsAt ?? Infinity);
+      }
+      onQuotaChange?.();
+      return !error;
+    })().finally(() => { readingQuota = undefined; });
+    return readingQuota;
   }
 
   function findModelEntry(id) {
@@ -598,6 +640,7 @@ export function createAntigravity({
       signal.removeEventListener('abort', abort);
       clearTimeout(deadline);
       busy.delete(sessionId);
+      quotaFreshUntil = 0;
       if (entry) {
         entry.turn = null;
         if (!keep || signal.aborted) release(sessionId, entry);
@@ -635,6 +678,7 @@ export function createAntigravity({
     if (entry) {
       return {
         bound: true,
+        quota,
         mode: entry.mode,
         modes: entry.availableModes || VALID_MODES,
         currentModel: entry.current || entry.defaultModel || DEFAULT,
@@ -645,6 +689,7 @@ export function createAntigravity({
       const record = JSON.parse(await readFile(fileOf(sessionId), 'utf8'));
       return {
         bound: true,
+        quota,
         mode: VALID_MODES.includes(record.mode) ? record.mode : 'default',
         modes: VALID_MODES,
         currentModel: record.defaultModel || DEFAULT,
@@ -729,7 +774,7 @@ export function createAntigravity({
 
   return {
     provider: ANTIGRAVITY, name: NAME, errorCode: 'ANTIGRAVITY_ERROR',
-    bind, bindExisting, run, setMode, sessionInfo, listHistory, loadHistory, pruneBindings,
+    bind, bindExisting, run, setMode, sessionInfo, refreshQuota, listHistory, loadHistory, pruneBindings,
     async describe(params) {
       let error;
       const force = params.get('refresh') === '1';
@@ -789,6 +834,7 @@ export function registerAntigravity(ctx, config = {}, extra = {}) {
     directory: path.join(ctx.profileContext.dir, 'dsh-orac', 'antigravity'),
     command: resolveCommand(),
     resolveCommand,
+    onQuotaChange: () => extra.activity?.notifyAll?.({ antigravity: true }),
     onCatalogChange: () => { try { ctx.emit?.('llm/adapters-updated'); } catch { /* ignore */ } },
   });
   ctx.effect(() => () => route.dispose());

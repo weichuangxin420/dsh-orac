@@ -91,7 +91,7 @@ test('defaultModelId follows the account default reported by a fresh session', a
   assert.equal(await adapter.defaultModelId(), 'minimax/MiniMax-M3.1-Flash');
 });
 
-test('stream maps thoughts, tool activity and text onto harness chunks', async () => {
+test('stream maps thoughts and text onto harness chunks, keeping tools out of them', async () => {
   const acp = fakeAcp({
     prompt: async ({ onUpdate }) => {
       onUpdate({ sessionUpdate: 'agent_thought_chunk', content: { text: 'thinking' } });
@@ -110,11 +110,33 @@ test('stream maps thoughts, tool activity and text onto harness chunks', async (
   const text = chunks.filter((chunk) => chunk.type === 'text-delta').map((chunk) => chunk.text).join('');
   assert.equal(text, 'hello world');
   const reasoning = chunks.filter((chunk) => chunk.type === 'reasoning-delta').map((chunk) => chunk.text).join('');
-  assert.match(reasoning, /thinking/u);
-  assert.match(reasoning, /run_code/u);
+  assert.equal(reasoning, 'thinking');
+  assert.equal(text.includes('run_code'), false, 'tool activity stays out of the answer too');
   const usage = chunks.find((chunk) => chunk.type === 'usage');
   assert.deepEqual(usage.usage, { inputTokens: 10, outputTokens: 3, totalTokens: 13 });
   assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'stop' } });
+});
+
+test('toolActivity text keeps tool traces in the answer, reasoning restores the old fold', async () => {
+  const run = async (toolActivity) => {
+    const acp = fakeAcp({
+      prompt: async ({ onUpdate }) => {
+        onUpdate({ sessionUpdate: 'agent_thought_chunk', content: { text: 'thinking' } });
+        onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'c1', name: 'run_code', title: 'ls' });
+        onUpdate({ sessionUpdate: 'agent_message_chunk', content: { text: 'hello' } });
+        return { stopReason: 'end_turn' };
+      },
+    });
+    return Array.from(await collect(createAdapter({ acp, store: fakeStore(), toolActivity }).stream(request())));
+  };
+
+  const asText = await run('text');
+  assert.deepEqual(asText.filter(c => c.type === 'block-end').map(c => c.block.type), ['reasoning', 'text']);
+  assert.match(asText.filter(c => c.type === 'text-delta').map(c => c.text).join(''), /run_code/u);
+
+  const asReasoning = await run('reasoning');
+  assert.match(asReasoning.filter(c => c.type === 'reasoning-delta').map(c => c.text).join(''), /run_code/u);
+  assert.equal(asReasoning.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'hello');
 });
 
 test('stream reports provider failures as an error finish', async () => {

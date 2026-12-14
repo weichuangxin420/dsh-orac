@@ -12,14 +12,19 @@
  *   structured tool cards + diff previews, streaming text + reasoning, mode & model switching.
  */
 
+import manifest from '../package.json' with { type: 'json' };
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { accessSync, constants, readdirSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { findExecutable, saveJsonAtomic, terminateChild } from './cli-utils.js';
+import { codexHistory } from './history.js';
 import { clampEffort } from './antigravity.js';
+import { localQuota } from './quota.js';
+import { unifiedDiff } from './diff.js';
 import { CODEX_CLI, createAgentAdapter, registerPicker } from './route.js';
 
 const DEFAULT = 'codex-cli-default';
@@ -33,38 +38,11 @@ const validId = id => typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,
 const missingMsg = '未找到 Codex CLI，请安装 codex 或设置 codexCliCommand。';
 
 export function findCodexCli(configured) {
-  const names = configured
-    ? [configured]
-    : (process.platform === 'win32' ? ['codex.cmd', 'codex.exe', 'codex'] : ['codex']);
-  const nvmDirs = [];
-  try {
-    const nvmRoot = path.join(os.homedir(), '.nvm', 'versions', 'node');
-    for (const version of readdirSync(nvmRoot).sort().reverse()) {
-      nvmDirs.push(path.join(nvmRoot, version, 'bin'));
-    }
-  } catch { /* nvm not present */ }
-  const folders = [
-    ...String(process.env.PATH ?? '').split(path.delimiter),
-    path.join(os.homedir(), '.local', 'bin'),
-    ...nvmDirs,
-    '/opt/homebrew/bin',
-    '/usr/local/bin',
-  ];
-  const files = [];
-  for (const name of names) {
-    if (path.isAbsolute(name)) files.push(name);
-    else {
-      for (const folder of folders) {
-        if (path.isAbsolute(folder)) files.push(path.join(folder, name));
-      }
-    }
-  }
-  return files.find(file => {
-    try {
-      accessSync(file, constants.X_OK);
-      return statSync(file).isFile();
-    } catch { return false; }
-  });
+  return findExecutable(
+    configured,
+    process.platform === 'win32' ? ['codex.cmd', 'codex.exe', 'codex'] : ['codex'],
+    { includeNvm: true },
+  );
 }
 
 function buildEnv(command) {
@@ -78,17 +56,6 @@ function buildEnv(command) {
     }
   }
   return env;
-}
-
-async function saveJsonAtomic(file, value) {
-  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-  const temp = file + '.' + randomUUID() + '.tmp';
-  try {
-    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
-    await rename(temp, file);
-  } finally {
-    await rm(temp, { force: true }).catch(() => {});
-  }
 }
 
 function modePolicies(mode) {
@@ -134,17 +101,47 @@ function extractChanges(raw) {
         ...(detail && typeof detail === 'object' ? detail : {}),
       }))
       : []);
-  const paths = [];
+  let path;
+  let added = 0;
+  let removed = 0;
+  let truncated = false;
   const diffs = [];
+  const files = [];
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
-    if (typeof item.path === 'string' && item.path) paths.push(item.path);
-    const diff = typeof item.diff === 'string' ? item.diff : (typeof item.unified_diff === 'string' ? item.unified_diff : '');
-    if (diff) diffs.push((item.path ? `--- ${item.path}\n` : '') + diff);
+    if (typeof item.path === 'string' && item.path) path ??= item.path;
+    const kind = item.kind?.type ?? item.kind ?? item.type;
+    const diff = item.diff ?? item.unified_diff ?? item.content;
+    if (typeof diff !== 'string' || !diff) continue;
+    // Codex sends complete file contents for adds/deletes and a unified
+    // patch for updates. Count before truncating the multi-file preview.
+    const prevAdd = added, prevDel = removed;
+    const hasHunks = /^@@ /mu.test(diff);
+    if (!hasHunks && (kind === 'add' || kind === 'delete')) {
+      const patch = kind === 'add'
+        ? unifiedDiff(null, diff, { path: item.path })
+        : unifiedDiff(diff, null, { path: item.path });
+      added += patch.added;
+      removed += patch.removed;
+      truncated ||= patch.truncated;
+      files.push({ path: item.path, added: patch.added, removed: patch.removed });
+      diffs.push(patch.text);
+      continue;
+    }
+    let inHunk = false;
+    for (const line of diff.split('\n')) {
+      if (line.startsWith('@@ ')) { inHunk = true; continue; }
+      if (line.startsWith('diff --git ')) { inHunk = false; continue; }
+      if (!inHunk && (hasHunks || /^(?:\+\+\+|---)(?:\s|$)/u.test(line))) continue;
+      if (line.startsWith('+')) added++;
+      if (line.startsWith('-')) removed++;
+    }
+    files.push({ path: item.path, added: added - prevAdd, removed: removed - prevDel });
+    diffs.push((item.path ? `--- ${item.path}\n` : '') + diff);
   }
-  const primaryPath = paths[0];
-  const patchText = diffs.length ? diffs.join('\n').slice(0, 20_000) : undefined;
-  return { path: primaryPath, patchText };
+  if (!diffs.length) return { path };
+  const text = diffs.join('\n');
+  return { path, diff: { path: path || '', ...(files.length > 1 && { files }), text: text.slice(0, 20_000), added, removed, truncated: truncated || text.length > 20_000 } };
 }
 
 function extractToolText(value) {
@@ -223,10 +220,11 @@ export class CodexAppServerClient {
 
   start() {
     if (this.running) return;
-    const child = spawn(this.#options.command, ['app-server', '--stdio'], {
+    const child = spawn(this.#options.command, [...(this.#options.commandArgs ?? []), 'app-server', '--stdio'], {
       cwd: this.#options.cwd ?? os.homedir(),
       env: buildEnv(this.#options.command),
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
     });
     this.#child = child;
     this.#buffer = '';
@@ -258,7 +256,7 @@ export class CodexAppServerClient {
     child.stdin.on('error', err => fail(err));
     child.stdout.on('error', () => {});
     child.stderr.on('error', () => {});
-    child.on('exit', (code, sig) => {
+    child.on('close', (code, sig) => {
       const detail = this.#stderr.trim();
       const msg = detail || `Codex CLI 已退出（code=${String(code)}, signal=${String(sig)}）。`;
       fail(new Error(msg));
@@ -376,10 +374,7 @@ export class CodexAppServerClient {
       p.reject(err);
     }
     this.#pending.clear();
-    if (child) {
-      try { child.stdin.end(); } catch { /* ignore */ }
-      try { child.kill(); } catch { /* ignore */ }
-    }
+    terminateChild(child, 2_000);
     try { this.#onClose?.(err); } catch { /* ignore */ }
   }
 }
@@ -388,7 +383,7 @@ async function discover(command, signal, makeClient) {
   const client = makeClient({ command, cwd: os.homedir() });
   try {
     await client.request('initialize', {
-      clientInfo: { name: 'dsh-orac', title: 'DSH ORAC', version: '0.3.1' },
+      clientInfo: { name: 'dsh-orac', title: 'DSH ORAC', version: manifest.version },
       capabilities: { experimentalApi: true },
     }, 15_000, signal);
     client.notify('initialized', {});
@@ -420,6 +415,7 @@ function toResolvedModel(entry, contextWindow) {
 
 /** One Codex CLI `app-server` child per active DSH session with durable thread ID, mode, and disk catalog. */
 export function createCodexCli({
+  onMetaChange = () => {},
   directory,
   command: initialCommand,
   resolveCommand,
@@ -431,6 +427,34 @@ export function createCodexCli({
   let command = initialCommand;
   const lifetime = new AbortController();
   const live = new Map();
+  const quota = localQuota(onMetaChange);
+  const reading = new Map();
+  async function withClient(cwd, callback) {
+    const bin = ensureCommand(false);
+    if (!bin) throw new Error(missingMsg);
+    const client = makeClient({ command: bin, cwd });
+    try {
+      await client.request('initialize', {
+        clientInfo: { name: 'dsh-orac', title: 'DSH ORAC', version: manifest.version },
+        capabilities: { experimentalApi: true },
+      }, 15_000, lifetime.signal);
+      client.notify('initialized', {});
+      return await callback(client, lifetime.signal);
+    } finally { client.stop(); }
+  }
+
+  function refreshQuota(id, manual = true) {
+    if (reading.has(id)) return reading.get(id);
+    const task = (async () => {
+      const entry = live.get(id);
+      if (entry?.ready) return quota.refresh(id, entry.client, lifetime.signal);
+      if (entry || !manual) return false;
+      const record = JSON.parse(await readFile(fileOf(id), 'utf8'));
+      return withClient(record.cwd, client => quota.refresh(id, client, lifetime.signal));
+    })().finally(() => reading.delete(id));
+    reading.set(id, task);
+    return task;
+  }
   const busy = new Set();
   const fileOf = id => path.join(directory, createHash('sha256').update(id).digest('hex') + '.json');
   const catalogFile = path.join(directory, 'catalog.json');
@@ -511,7 +535,10 @@ export function createCodexCli({
 
   function release(sessionId, entry) {
     if (!entry) return;
-    if (live.get(sessionId) === entry) live.delete(sessionId);
+    if (live.get(sessionId) === entry) {
+      live.delete(sessionId);
+      onMetaChange(sessionId);
+    }
     clearTimeout(entry.timer);
     entry.client.stop();
   }
@@ -565,7 +592,7 @@ export function createCodexCli({
       const callId = String(params?.itemId || params?.callId || randomUUID());
       const info = extractChanges(params?.changes ?? params?.fileChanges);
       const targetPath = info.path || (typeof params?.grantRoot === 'string' ? params.grantRoot : undefined);
-      const change = info.patchText ? { path: targetPath || '', text: info.patchText, added: 0, removed: 0 } : undefined;
+      const change = info.diff && { ...info.diff, path: targetPath || '' };
       turn.emit({
         type: 'tool',
         id: callId,
@@ -654,6 +681,12 @@ export function createCodexCli({
   }
 
   function handleNotification(entry, method, params) {
+    if (method === 'account/rateLimits/updated') {
+      if (live.get(entry.sessionId) === entry && (!params.rateLimits?.limitId || params.rateLimits.limitId === 'codex')) {
+        quota.update(entry.sessionId, params);
+      }
+      return;
+    }
     const turn = entry.turn;
     if (!turn) return;
     if (typeof params?.threadId === 'string' && entry.id && params.threadId !== entry.id) return;
@@ -700,6 +733,11 @@ export function createCodexCli({
 
     if (turn.id && typeof params?.turnId === 'string' && params.turnId !== turn.id) return;
 
+    if (method === 'turn/diff/updated' && typeof params.diff === 'string') {
+      turn.emit({ type: 'turn-diff', patch: params.diff });
+      return;
+    }
+
     if ((method === 'item/agentMessage/delta' || method === 'item/plan/delta') && typeof params?.delta === 'string' && params.delta) {
       turn.emit({ type: 'text', id: params.itemId || 'codex-msg', text: params.delta });
       return;
@@ -713,7 +751,7 @@ export function createCodexCli({
 
     if (method === 'item/fileChange/patchUpdated' && typeof params?.itemId === 'string') {
       const info = extractChanges(params.changes);
-      if (info.patchText) {
+      if (info.diff) {
         turn.emit({
           type: 'tool',
           id: params.itemId,
@@ -721,7 +759,7 @@ export function createCodexCli({
           status: 'running',
           statusChanged: false,
           ...(info.path ? { path: info.path } : {}),
-          diff: { path: info.path || '', text: info.patchText, added: 0, removed: 0 },
+          diff: info.diff,
         });
       }
       return;
@@ -743,7 +781,7 @@ export function createCodexCli({
           name: 'file_change',
           status: 'running',
           ...(info.path ? { path: info.path } : {}),
-          ...(info.patchText ? { diff: { path: info.path || '', text: info.patchText, added: 0, removed: 0 } } : {}),
+          ...(info.diff ? { diff: info.diff } : {}),
         });
       } else if (item.type === 'mcpToolCall') {
         const name = 'mcp:' + String(item.server ?? '') + '.' + String(item.tool ?? '');
@@ -774,7 +812,8 @@ export function createCodexCli({
           : item.type === 'fileChange' ? 'file_change'
             : item.type === 'webSearch' ? 'web_search' : item.type);
         const status = item.status === 'failed' ? 'failed'
-          : item.status === 'declined' ? 'declined' : 'completed';
+          : item.status === 'declined' ? 'declined'
+            : ['interrupted', 'stopped', 'cancelled', 'canceled'].includes(item.status) ? 'stopped' : 'completed';
         const commandText = prior?.command || formatCommand(item.command ?? item.query);
         const changeInfo = item.type === 'fileChange' ? extractChanges(item.changes) : null;
         const targetPath = changeInfo?.path || prior?.path;
@@ -787,7 +826,7 @@ export function createCodexCli({
           ...(commandText ? { command: commandText } : {}),
           ...(targetPath ? { path: targetPath } : {}),
           ...(output ? { output } : {}),
-          ...(changeInfo?.patchText ? { diff: { path: targetPath || '', text: changeInfo.patchText, added: 0, removed: 0 } } : {}),
+          ...(changeInfo?.diff ? { diff: { ...changeInfo.diff, path: targetPath || '' } } : {}),
         });
       }
     }
@@ -810,7 +849,7 @@ export function createCodexCli({
     const targetMode = VALID_MODES.includes(record.mode) ? record.mode : 'default';
     const pol = modePolicies(targetMode);
     const entry = {
-      cwd,
+      sessionId, cwd,
       id: record.id,
       mode: targetMode,
       model: targetModel || DEFAULT,
@@ -823,15 +862,21 @@ export function createCodexCli({
       onRequest: (method, params) => handleServerRequest(entry, method, params),
       onClose: err => {
         if (entry.turn) entry.turn.fail(err);
+        if (live.get(sessionId) === entry) {
+          live.delete(sessionId);
+          clearTimeout(entry.timer);
+          onMetaChange(sessionId);
+        }
       },
     });
     entry.client = client;
     live.set(sessionId, entry);
+    onMetaChange(sessionId);
     const cancel = () => client.stop();
     signal.addEventListener('abort', cancel, { once: true });
     try {
       await client.request('initialize', {
-        clientInfo: { name: 'dsh-orac', title: 'DSH ORAC', version: '0.3.1' },
+        clientInfo: { name: 'dsh-orac', title: 'DSH ORAC', version: manifest.version },
         capabilities: { experimentalApi: true },
       }, 15_000, signal);
       client.notify('initialized', {});
@@ -861,6 +906,9 @@ export function createCodexCli({
         }
       }
       signal.throwIfAborted();
+      entry.ready = true;
+      onMetaChange(sessionId);
+      void refreshQuota(sessionId, false).catch(() => {});
       return entry;
     } catch (err) {
       release(sessionId, entry);
@@ -1019,6 +1067,8 @@ export function createCodexCli({
         mode: entry.mode,
         modes: VALID_MODES,
         currentModel: entry.model || preferredModel().id,
+        connectionStatus: entry.ready ? 'connected' : 'connecting',
+        ...quota.read(sessionId),
         busy: busy.has(sessionId),
       };
     }
@@ -1029,6 +1079,8 @@ export function createCodexCli({
         mode: VALID_MODES.includes(record.mode) ? record.mode : 'default',
         modes: VALID_MODES,
         currentModel: preferredModel().id,
+        connectionStatus: 'disconnected',
+        ...quota.read(sessionId),
         busy: false,
       };
     } catch {
@@ -1054,7 +1106,15 @@ export function createCodexCli({
     provider: CODEX_CLI,
     name: NAME,
     errorCode: 'CODEX_CLI_ERROR',
-    bind, run, setMode, sessionInfo, pruneBindings,
+    ...codexHistory(withClient),
+    async bindExisting({ sessionId, workspace, externalId }) {
+      if (!ensureCommand(true)) throw new Error(missingMsg);
+      if (!validId(externalId)) throw new Error('无效的终端会话 ID。');
+      const cwd = await realpath(workspace);
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      await writeFile(fileOf(sessionId), JSON.stringify({ cwd, id: externalId, mode: 'default' }), { flag: 'wx', mode: 0o600 });
+    },
+    bind, run, setMode, sessionInfo, pruneBindings, refreshQuota,
     async describe(params) {
       let error;
       const force = params.get('refresh') === '1';
@@ -1127,6 +1187,7 @@ export function registerCodexCli(ctx, config = {}, extra = {}) {
   const route = createCodexCli({
     directory: path.join(ctx.profileContext.dir, 'dsh-orac', 'codex-cli'),
     command: resolveCommand(),
+    onMetaChange: id => extra.activity?.notify?.(id, { codexCli: true }),
     resolveCommand,
     onCatalogChange: () => { try { ctx.emit?.('llm/adapters-updated'); } catch { /* ignore */ } },
   });

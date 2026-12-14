@@ -32,9 +32,10 @@ function makeStorage() {
 }
 
 /** Load the client artifact and return its registered plugin object. */
-function loadPlugin(fetch, { storage = makeStorage(), react = React } = {}) {
+function loadPlugin(fetch, { storage = makeStorage(), react = React, EventSource } = {}) {
   let registered;
   const window = {
+    EventSource,
     localStorage: storage,
     __ModuleLoader__: {
       load(definition) { registered = definition; },
@@ -200,7 +201,8 @@ function makeContext(overrides = {}) {
 function collectText(node) {
   if (node == null || typeof node === 'boolean') return '';
   if (typeof node === 'string' || typeof node === 'number') return String(node);
-  if (Array.isArray(node)) return node.map(collectText).join(' ');
+  // Match rendered inline text when a label and its value occupy separate nodes.
+  if (Array.isArray(node)) return node.map(collectText).join(' ').replace(/ {2,}/gu, ' ');
   if (typeof node.type === 'function') return collectText(node.type(node.props));
   return collectText(node.children);
 }
@@ -692,6 +694,7 @@ test('LiveActivityDock renders static path badge without openFile and clickable 
   assert.match(withoutOpen.props.className, /is-static/);
 
   const opened = [];
+  callIndex = 0;
   const withOpen = findPathNode(renderLive({ sessionId: 's-agy', useSessions, openFile: p => opened.push(p) }));
   assert.equal(withOpen.type, 'button');
   withOpen.props.onClick();
@@ -837,7 +840,210 @@ test('model switcher filters models per agent, narrows Codex by bound host, hide
   assert.strictEqual(resolver.directoryFor, originalDirectoryFor);
 });
 
-test('AgentDockPill renders VPS Codex quota chips and hover reset tooltip after desktop mode', () => {
+test('only a composer containing an ORAC agent pill hides DSH statistics and cost-meter totals', () => {
+  const { plugin } = loadPlugin();
+  const { ctx, calls } = makeContext();
+  plugin.apply(ctx);
+  const slot = name => calls.find(([kind, opts]) => kind === 'register' && opts.name === name)[2];
+  const footer = slot('sidebar.footer.action')({ wide: true });
+  const css = footer.children.find(node => node.type === 'style').children[0];
+  const rule = css.split('\n').find(line => line.startsWith('[data-composer-dock]:has(.dshmc-pill[data-agent])'));
+  assert.ok(rule?.includes('[data-composer-stat="activity"]') && rule.includes('[data-composer-stat="usage"]'));
+  assert.ok(rule.includes('.cm-dp') && rule.includes('display:none'));
+  const render = slot('conversation.composer.dock');
+  const modelSelection = {};
+  const useSessions = fn => fn({ byId: { s: { projectionValues: { modelSelection } } } });
+  const row = render({ sessionId: 's', useSessions });
+  for (const provider of ['minimax-code', 'codex-bridge', 'antigravity-cli', 'claude-code-cli', 'codex-cli', 'acp:demo']) {
+    modelSelection.next = { provider };
+    const pill = row.type(row.props);
+    assert.equal(pill.props.className, 'dshmc-pill');
+    assert.ok(pill.props['data-agent']);
+  }
+  modelSelection.next = { provider: 'deepseek-account' };
+  assert.equal(row.type(row.props), null);
+});
+
+// Drive the real dock's subscription and timer effects without a browser.
+function mountQuotaDock(t, fetch, EventSource, next = { provider: 'codex-bridge' }) {
+  const state = [];
+  const effects = [];
+  let cursor;
+  const react = {
+    ...React,
+    useState(initial) {
+      const id = cursor++;
+      if (!(id in state)) state[id] = typeof initial === 'function' ? initial() : initial;
+      return [state[id], value => { state[id] = typeof value === 'function' ? value(state[id]) : value; }];
+    },
+    useEffect(run, deps) {
+      const id = cursor++;
+      const prior = effects[id];
+      if (prior && deps.every((value, i) => Object.is(value, prior.deps[i]))) return;
+      prior?.stop?.();
+      effects[id] = { deps, stop: run() };
+    },
+  };
+  const { plugin } = loadPlugin(fetch, { react, EventSource });
+  const { ctx, calls } = makeContext();
+  plugin.apply(ctx);
+  const render = calls.find(([kind, opts]) => kind === 'register' && opts.name === 'conversation.composer.dock')[2];
+  const useSessions = fn => fn({ byId: { s: { projectionValues: { modelSelection: { next } } } } });
+  t.after(() => effects.forEach(effect => effect.stop?.()));
+  return () => {
+    cursor = 0;
+    return collectText(render({ sessionId: 's', useSessions }));
+  };
+}
+
+function quotaSnapshot(usedPercent, resetsAt, revision) {
+  const primary = { usedPercent, windowDurationMins: 300, resetsAt };
+  return { ok: true, sessionId: 's', activityEpoch: 'host', revision, meta: { codex: { rateLimits: { primary } } } };
+}
+
+test('Antigravity displays a cached POST result without a push, preserves it across unrelated deltas and resets on a new host', async t => {
+  let send;
+  const quota = { readAt: 42, groups: [{ name: 'Gemini Models', primary: { remainingPercent: 74 } }] };
+  const render = mountQuotaDock(t, async url => {
+    if (url.includes('activity?')) return Response.json({ ok: false });
+    return Response.json({ ok: true, refreshed: true, activityEpoch: 'host', quota });
+  }, class {
+    readyState = 1;
+    addEventListener(name, listener) { send = data => listener({ data: JSON.stringify(data) }); }
+    close() {}
+  }, { provider: 'antigravity-cli', model: 'gemini-4-neon' });
+  const header = { ok: true, sessionId: 's', activityEpoch: 'host', active: false };
+  render();
+  send({ ...header, revision: 1, meta: { antigravity: { bound: true } } });
+  render();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(render(), /codexQuotaPrimary 74%/);
+  send({ ...header, revision: 2, baseRevision: 1, meta: {} });
+  assert.match(render(), /codexQuotaPrimary 74%/);
+  const empty = readAt => ({ antigravity: { bound: true, quota: { readAt, groups: [], error: 'timeout' } } });
+  send({ ...header, revision: 3, baseRevision: 2, meta: empty(40) });
+  assert.match(render(), /codexQuotaPrimary 74%/);
+  send({ ...header, activityEpoch: 'other', revision: 1, meta: empty(10) });
+  assert.doesNotMatch(render(), /74%/);
+  assert.match(render(), /t:agyQuotaTimeout/);
+});
+
+test('Antigravity quota follows the selected family and refreshes after a turn and at reset without polling', async t => {
+  const now = 1_800_000_000_000;
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  const next = { provider: 'antigravity-cli', model: 'agy-default' };
+  let send;
+  const requests = [];
+  const render = mountQuotaDock(t, async (url, options) => {
+    if (url.includes('activity?')) return Response.json({ ok: false });
+    requests.push(JSON.parse(options.body));
+    return Response.json({ ok: true, refreshed: true });
+  }, class {
+    addEventListener(name, listener) { send = data => listener({ data: JSON.stringify(data) }); }
+    close() {}
+  }, next);
+  const groups = [
+    { name: 'Claude and GPT models', primary: { remainingPercent: 64 } },
+    { name: 'Gemini Models', primary: { remainingPercent: 0, resetsAt: now + 500 } },
+  ];
+  const snap = { ok: true, sessionId: 's', activityEpoch: 'host', meta: {
+    antigravity: { currentModel: 'gemini-4-neon-xhigh', quota: { readAt: now, groups } },
+  } };
+  render();
+  send({ ...snap, active: true, revision: 1 });
+  assert.match(render(), /codexQuotaPrimary 0%/);
+  next.model = 'gpt-test';
+  assert.match(render(), /codexQuotaPrimary 64%/);
+  next.model = 'claude-opus-5-5';
+  assert.match(render(), /codexQuotaPrimary 64%/);
+  assert.equal(requests.length, 0);
+  send({ ...snap, active: false, revision: 2 });
+  render();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requests, [{ sessionId: 's', provider: 'antigravity-cli', automatic: true }]);
+  t.mock.timers.tick(500);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 2, 'an inactive group also needs a fresh reset time in the tooltip');
+  next.model = 'gemini-4-carbon';
+  assert.doesNotMatch(render(), /codexQuotaPrimary 0%|codexQuotaPrimary 64%/);
+  groups[1].primary = { remainingPercent: 98, resetsAt: now + 60_000 };
+  send({ ...snap, active: false, revision: 3, baseRevision: 2 });
+  assert.match(render(), /codexQuotaPrimary 98%/);
+  t.mock.timers.tick(30_000);
+  assert.equal(requests.length, 2);
+});
+
+test('older HTTP responses and older SSE events cannot roll back a newer dock snapshot', async t => {
+  let send;
+  const pending = Promise.withResolvers();
+  const render = mountQuotaDock(t, () => pending.promise, class {
+    addEventListener(name, listener) { send = data => listener({ data: JSON.stringify(data) }); }
+    close() {}
+  });
+  render();
+  send(quotaSnapshot(64, null, 3));
+  assert.match(render(), /5h 36%/);
+  pending.resolve(Response.json(quotaSnapshot(10, null, 1)));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(render(), /5h 36%/);
+  send(quotaSnapshot(5, null, 2));
+  assert.match(render(), /5h 36%/);
+  send({ ...quotaSnapshot(20, null, 1), activityEpoch: 'new-host' });
+  assert.match(render(), /5h 80%/);
+});
+
+test('idle HTTP fallback retries past a missing reset window and stops after the new quota arrives', async t => {
+  const now = 1_800_000_000_000;
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now });
+  let reads = 0;
+  const render = mountQuotaDock(t, async () => {
+    reads++;
+    if (reads === 1) return Response.json(quotaSnapshot(100, now + 500, reads));
+    if (reads === 2) return Response.json({ ok: true, sessionId: 's', meta: { codex: {} } });
+    return Response.json(quotaSnapshot(4, now + 120_000, reads));
+  });
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  render();
+  await settle();
+  assert.match(render(), /5h 0%/);
+  t.mock.timers.tick(500);
+  render();
+  await settle();
+  assert.doesNotMatch(render(), /5h/);
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.match(render(), /5h 96%/);
+  t.mock.timers.tick(30_000);
+  await settle();
+  assert.equal(reads, 3);
+});
+
+test('VPS Codex updates context usage on compact frames and clears invalid readings', t => {
+  let send;
+  const render = mountQuotaDock(t, async () => Response.json({ ok: false }), class {
+    readyState = 1;
+    addEventListener(name, listener) { send = data => listener({ data: JSON.stringify(data) }); }
+    close() {}
+  });
+  render();
+  let previous = 0;
+  const read = contextUsage => {
+    const frame = quotaSnapshot(91, null, previous + 1);
+    if (previous) Object.assign(frame, { baseRevision: previous, quotaOnly: true });
+    else frame.meta.codex = { ...frame.meta.codex, alias: 'dev', availableModels: ['model-a'] };
+    frame.meta.codex.contextUsage = contextUsage;
+    previous++;
+    send(frame);
+    return render();
+  };
+  assert.doesNotMatch(read(null), /NaN|Infinity|100%/);
+  assert.match(read({ usedTokens: 46_080, contextWindow: 128_000 }), /dev.*5h 9%.*36%/);
+  assert.match(read({ usedTokens: 135_000, contextWindow: 128_000 }), /100%/);
+  assert.doesNotMatch(read({ usedTokens: 4, contextWindow: 0 }), /100%|NaN|Infinity/);
+  assert.doesNotMatch(read({ usedTokens: -1, contextWindow: 128_000 }), /0%/);
+});
+
+test('AgentDockPill shows the VPS session directory and keeps model/execution details in the quota tooltip', () => {
   const futureReset = Math.floor(Date.now() / 1000) + 7200;
   const snap = {
     ok: true,
@@ -870,13 +1076,70 @@ test('AgentDockPill renders VPS Codex quota chips and hover reset tooltip after 
   const { ctx, calls } = makeContext();
   plugin.apply(ctx);
   const [, , renderDock] = calls.find(([kind, opts]) => kind === 'register' && opts.name === 'conversation.composer.dock');
-  const useSessions = fn => fn({ byId: { 's-cx': { projectionValues: { modelSelection: { lastUsed: { provider: 'codex-bridge' } } } } } });
+  const session = { cwd: '/initial', projectionValues: { modelSelection: { lastUsed: { provider: 'codex-bridge' } } } };
+  const useSessions = fn => fn({ byId: { 's-cx': session } });
   const rendered = renderDock({ sessionId: 's-cx', useSessions });
   const text = collectText(rendered);
+  assert.match(text, /\/initial/);
+  session.projectionValues.workingDirectory = 'D:\\work\\项目';
+  callIndex = 0;
+  assert.ok(collectText(rendered).includes('D:\\work\\项目'));
+  callIndex = 0;
+  const live = collectText(renderDock({ sessionId: 's-cx', useSessions, useProjection: key =>
+    key === 'workingDirectory' ? '/current' : undefined }));
+  assert.match(live, /\/current/);
+  assert.doesNotMatch(live, /initial|项目/);
   assert.match(text, /codex-vps · gpt-6\.3-astra · max · t:codexNative/);
   assert.match(text, /5h 82%/);
   assert.match(text, /7d 64%/);
   assert.match(text, /t:codexQuotaReset:/);
+
+  const limits = snap.meta.codex.rateLimits;
+  const renderQuota = () => {
+    callIndex = 0;
+    return collectText(renderDock({ sessionId: 's-cx', useSessions }));
+  };
+  limits.primary.usedPercent = null;
+  assert.doesNotMatch(renderQuota(), /5h |100%/);
+  limits.primary.usedPercent = 0;
+  assert.match(renderQuota(), /5h 100%/);
+  limits.primary.resetsAt = Math.floor(Date.now() / 1000) - 1;
+  assert.doesNotMatch(renderQuota(), /5h /);
+  assert.match(renderQuota(), /7d 64%/);
+  limits.limitId = 'other';
+  assert.doesNotMatch(renderQuota(), /7d |5h /);
+});
+
+test('live and turn headers count only completed edits and distinguish active, waiting and idle tools', () => {
+  const tool = { id: 'edit', name: 'patch', status: 'running', diff: { added: 9, removed: 4 } };
+  const tools = [{ id: 'ok', name: 'write', status: 'completed', diff: { added: 2, removed: 1 } }, tool];
+  const snap = { active: true, currentTurn: 1, turns: { 1: { tools } } };
+  const react = {
+    ...React,
+    useState: initial => [typeof initial === 'function' ? { snap, streaming: true } : false, () => {}],
+  };
+  const { plugin } = loadPlugin(undefined, { react });
+  const { ctx, calls } = makeContext();
+  plugin.apply(ctx);
+  const useSessions = fn => fn({ byId: { s: { projectionValues: { modelSelection: { next: { provider: 'codex-bridge' } } } } } });
+  const header = name => {
+    const render = calls.find(([kind, opts]) => kind === 'register' && opts.name === name)[2];
+    const element = render({ sessionId: 's', turn: 1, useSessions });
+    return collectText(element.type(element.props).children[0]);
+  };
+  for (const [status, label] of Object.entries({
+    running: 'liveWorking', approval: 'toolApproval', declined: 'toolDeclined',
+    failed: 'toolFailed', stopped: 'toolStopped', queued: 'toolQueued', completed: 'liveThinking',
+  })) {
+    tool.status = status;
+    const live = header('conversation.input.dock');
+    assert.ok(live.includes('t:' + label), live);
+    if (status === 'completed') assert.doesNotMatch(live, /patch/);
+    for (const text of [live, header('conversation.chat.turnTail')]) {
+      assert.match(text, /2 t:toolsSummary/);
+      assert.match(text, status === 'completed' ? /\+11\s+-5/ : /\+2\s+-1/);
+    }
+  }
 });
 
 test('TurnToolCards allows collapsing even while a tool is actively running', () => {
@@ -928,4 +1191,23 @@ test('TurnToolCards allows collapsing even while a tool is actively running', ()
   const tree2 = first.type(first.props);
   assert.equal(tree2.children[0].props['aria-expanded'], 'false');
   assert.equal(tree2.children[1], null, 'Tool list should collapse when clicked even while running');
+});
+
+test('v2 quota deltas preserve the host and ignore a stale GET while sharing the SSE baseline', async t => {
+  let send;
+  const pending = Promise.withResolvers();
+  const render = mountQuotaDock(t, () => pending.promise, class {
+    addEventListener(name, listener) { send = data => listener({ data: JSON.stringify(data) }); }
+    close() {}
+  });
+  render();
+  const first = quotaSnapshot(50, null, 1);
+  first.meta.codex.alias = 'my-host';
+  send(first);
+  send({ ...quotaSnapshot(80, null, 2), baseRevision: 1, quotaOnly: true });
+  assert.match(render(), /my-host.*5h 20%/);
+  pending.resolve(Response.json(first));
+  await new Promise(resolve => setImmediate(resolve));
+  send({ ...quotaSnapshot(5, null, 3), baseRevision: 2, quotaOnly: true });
+  assert.match(render(), /my-host.*5h 95%/);
 });

@@ -40,6 +40,7 @@ window.__ModuleLoader__.load({
       codexSetup: 'Connect to a host once in VPS Codex.',
       codexLoading: 'Reading saved connections…',
       codexNative: 'Desktop',
+      workingDirectory: 'Working directory', codexContext: 'Codex context used',
       codexTools: 'Bridge tools',
       codexUnavailable: 'Unavailable',
       codexQuotaTitle: 'Codex quota',
@@ -50,11 +51,19 @@ window.__ModuleLoader__.load({
       codexQuotaLeft: 'Remaining',
       codexQuotaReset: 'Resets',
       codexQuotaUnlimited: 'Unlimited',
+      quota_connecting: 'Connecting', quota_connected: 'Online', quota_reconnecting: 'Reconnecting', quota_disconnected: 'Offline',
+      quotaUpdated: 'Updated', quotaCached: 'Cached', quotaRefresh: 'Click to refresh', quotaLow: '10% or less remaining',
+      quotaUnavailable: 'Cannot refresh. Check the connection or account.',
       codexQuotaCredits: 'Credits',
+      agyQuota: 'Antigravity quota', agyQuotaShort: 'Quota', agyQuotaCurrent: 'Current',
+      agyQuotaUnsupported: 'Update agy to a version that supports usage --json.',
+      agyQuotaRestart: 'Restart required',
+      agyQuotaTimeout: 'Quota request timed out. Click to retry.',
+      agyQuotaFailed: 'Could not read quota. Run agy usage --json in a terminal to check the CLI response.',
       agySession: 'Antigravity CLI conversation',
       agyBody: 'Use your local Antigravity CLI and its workspace tools.',
       agyMissing: 'Install agy or set antigravityCommand in ORAC.',
-      agyLogin: 'Sign in with agy login, then reopen the picker.',
+      agyLogin: 'Sign in with agy login, then retry.',
       agyChecking: 'Checking Antigravity CLI…',
       agyDefault: 'CLI default',
       agyModel: 'Antigravity model',
@@ -63,7 +72,8 @@ window.__ModuleLoader__.load({
       agyHistory: 'Continue existing session',
       agyHistoryHide: 'Hide existing sessions',
       agyHistoryLoading: 'Loading workspace sessions…',
-      agyHistoryEmpty: 'No saved Antigravity sessions in this workspace.',
+      agyHistoryEmpty: 'No saved sessions in this workspace.',
+      historySearch: 'Search sessions', historyOpen: 'Open existing',
       agyHistoryImport: 'Import',
       agyModeLabel: 'Antigravity mode',
       claudeSession: 'Claude Code CLI conversation',
@@ -85,6 +95,11 @@ window.__ModuleLoader__.load({
       codexCliCatalog: 'Model list unavailable. You can use the CLI default.',
       codexCliModeLabel: 'Codex CLI mode',
       modeDefault: 'Default',
+      modeHint: 'Changes this assistant’s mode. DSH permissions are set separately in the composer.',
+      modeBusy: 'You can switch modes after this turn.',
+      modeFailed: 'Could not switch modes. Try again.',
+      modeLoading: 'Loading mode…',
+      customMode: 'mode',
       modePlan: 'Plan',
       modeAcceptEdits: 'Accept edits',
       modeAuto: 'Auto',
@@ -109,6 +124,8 @@ window.__ModuleLoader__.load({
       absent: 'Not detected',
       connections: 'Saved connections',
       statusVersion: 'Plugin version',
+      diagnose: 'Run diagnostics', cacheSize: 'Activity / catalogs', cachedSessions: 'Sessions in memory',
+      needsBridgeUpdate: 'Update VPS Codex', lastFailedTurn: 'Last failed turn',
       statusRoot: 'Session store',
       statusMirrors: 'Mirrored conversations',
       statusModels: 'Advertised models',
@@ -128,8 +145,13 @@ window.__ModuleLoader__.load({
       toolStopped: 'Stopped',
       toolApproval: 'Waiting approval',
       toolOutput: 'Output',
+      copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed', toolDetails: 'Details', retryDetails: 'Could not load · Retry',
+      allTools: 'All', failedTools: 'Failed or stopped', changedFiles: 'Files', netChanges: 'Net changes', totalEdits: 'Cumulative edits',
+      noChanges: 'No reported changes', noFailures: 'No failed or stopped calls',
       openInSidebar: 'Open file',
       liveWorking: 'Running tool',
+      liveThinking: 'Thinking',
+      toolQueued: 'Queued',
       customAcpSession: 'Custom ACP conversation',
       customAcpMissing: 'Executable not found. Check acpAgents in ORAC config.',
       customAcpLogin: 'Sign in with this CLI in your terminal, then retry.',
@@ -151,9 +173,13 @@ window.__ModuleLoader__.load({
       codexSetup: '请先在 VPS Codex 面板里连接一次主机。',
       codexLoading: '正在读取已保存的连接…',
       codexNative: '桌面执行',
+      workingDirectory: '当前工作目录', codexContext: 'Codex 上下文已用',
       codexTools: '桥接工具',
       codexUnavailable: '暂不可用',
       codexQuotaTitle: 'Codex 额度',
+      quota_connecting: '连接中', quota_connected: '在线', quota_reconnecting: '重连中', quota_disconnected: '未连接',
+      quotaUpdated: '更新于', quotaCached: '缓存于', quotaRefresh: '点击刷新额度', quotaLow: '剩余额度已降至 10% 或以下',
+      quotaUnavailable: '暂时无法刷新，请检查连接或账户',
       codexQuotaPrimary: '5h',
       codexQuotaPrimaryLong: '5 小时额度',
       codexQuotaSecondary: '周',
@@ -162,6 +188,11 @@ window.__ModuleLoader__.load({
       codexQuotaReset: '重置于',
       codexQuotaUnlimited: '无限额度',
       codexQuotaCredits: '积分余额',
+      agyQuota: 'Antigravity 额度', agyQuotaShort: '额度', agyQuotaCurrent: '当前',
+      agyQuotaUnsupported: '请更新到支持 usage --json 的 agy 版本。',
+      agyQuotaRestart: '额度 · 需重启',
+      agyQuotaTimeout: '额度查询超时，点击重试。',
+      agyQuotaFailed: '未能读取额度，可在终端运行 agy usage --json 查看原因。',
       agySession: 'Antigravity CLI 会话',
       agyBody: '使用本机 Antigravity CLI，在当前工作区调用工具。',
       agyMissing: '请安装 agy，或在 ORAC 中设置 antigravityCommand。',
@@ -174,7 +205,8 @@ window.__ModuleLoader__.load({
       agyHistory: '继续已有会话',
       agyHistoryHide: '收起已有会话',
       agyHistoryLoading: '正在读取该工作区的会话…',
-      agyHistoryEmpty: '当前工作区暂无可继续的 Antigravity 会话。',
+      agyHistoryEmpty: '当前工作区暂无可继续的会话。',
+      historySearch: '搜索标题、消息或会话 ID', historyOpen: '打开已导入会话',
       agyHistoryImport: '继续',
       agyModeLabel: 'Antigravity 模式',
       claudeSession: 'Claude Code CLI 会话',
@@ -195,7 +227,12 @@ window.__ModuleLoader__.load({
       codexCliModel: 'Codex CLI 模型',
       codexCliCatalog: '暂时无法读取模型列表，可以使用 CLI 默认模型。',
       codexCliModeLabel: 'Codex CLI 模式',
-      modeDefault: '默认审批',
+      modeDefault: '默认模式',
+      modeHint: '这里切换助手的工作模式。DSH 权限在输入框内单独设置。',
+      modeBusy: '本轮结束后可切换模式',
+      modeFailed: '模式切换失败，请重试',
+      modeLoading: '正在读取模式…',
+      customMode: '模式',
       modePlan: '规划模式',
       modeAcceptEdits: '自动编辑',
       modeAuto: '自动执行',
@@ -220,6 +257,8 @@ window.__ModuleLoader__.load({
       absent: '未检测到',
       connections: '已保存的连接',
       statusVersion: '插件版本',
+      diagnose: '运行诊断', cacheSize: '活动记录 / 模型目录', cachedSessions: '内存会话数',
+      needsBridgeUpdate: '请更新 VPS Codex', lastFailedTurn: '上次执行失败',
       statusRoot: '会话目录',
       statusMirrors: '已镜像会话',
       statusModels: '可用模型',
@@ -239,8 +278,13 @@ window.__ModuleLoader__.load({
       toolStopped: '已停止',
       toolApproval: '等待审批',
       toolOutput: '输出',
+      copy: '复制', copied: '已复制', copyFailed: '复制失败', toolDetails: '查看详情', retryDetails: '加载失败，点击重试',
+      allTools: '全部', failedTools: '失败或停止', changedFiles: '改动文件', netChanges: '整轮净改动', totalEdits: '累计改动',
+      noChanges: '暂无文件改动记录', noFailures: '没有失败或停止的调用',
       openInSidebar: '打开文件',
       liveWorking: '正在执行',
+      liveThinking: '正在思考',
+      toolQueued: '等待执行',
       customAcpSession: '自定义 ACP 会话',
       customAcpMissing: '未检测到可执行文件，请检查 ORAC 的 acpAgents 配置。',
       customAcpLogin: '请先在终端完成该 CLI 登录认证后重试。',
@@ -251,11 +295,17 @@ window.__ModuleLoader__.load({
     const MODE_KEYS = { default: 'modeDefault', plan: 'modePlan', 'accept-edits': 'modeAcceptEdits', auto: 'modeAuto' };
     const STATUS_KEYS = {
       running: 'toolRunning', completed: 'toolCompleted', failed: 'toolFailed',
-      declined: 'toolDeclined', stopped: 'toolStopped', approval: 'toolApproval',
+      declined: 'toolDeclined', stopped: 'toolStopped', approval: 'toolApproval', queued: 'toolQueued',
     };
 
-    /** Fallback while the durable selection is being projected. */
+    /** Fallback while the durable selection is being projected (bounded). */
+    const MAX_TRACKED_SESSIONS = 500;
     const started = new Map();
+    function rememberStarted(sessionId, route) {
+      started.delete(sessionId);
+      started.set(sessionId, route);
+      if (started.size > MAX_TRACKED_SESSIONS) started.delete(started.keys().next().value);
+    }
     /** Workspace the shipped "+" asked for, read by the dialog when it opens. */
     let pendingWorkspaceId;
     /** True while the dialog itself continues into the shipped new-session flow. */
@@ -279,6 +329,33 @@ window.__ModuleLoader__.load({
       return open;
     }
 
+    // A quota POST can finish before, or after, the same host's stream update.
+    // Merge the read only into an existing binding without advancing the stream.
+    function withAntigravityQuota(snap, quota) {
+      const info = snap?.meta?.antigravity;
+      if (!info || !Number.isFinite(quota?.readAt) || quota.readAt <= (info.quota?.readAt ?? 0)) return snap;
+      return { ...snap, meta: { ...snap.meta, antigravity: { ...info, quota } } };
+    }
+
+    function mergeFrame(previous, frame) {
+      if (frame.baseRevision == null) return frame;
+      if (!previous || previous.activityEpoch !== frame.activityEpoch || previous.revision !== frame.baseRevision) return null;
+      const { turnKeys, baseRevision, quotaOnly, ...body } = frame;
+      const result = { ...previous, ...body, meta: { ...previous.meta, ...frame.meta } };
+      if (quotaOnly) result.meta.codex = { ...previous.meta.codex, ...frame.meta.codex };
+      if (turnKeys) {
+        const turns = { ...previous.turns };
+        for (const key of Object.keys(turns)) if (!turnKeys.includes(key)) delete turns[key];
+        for (const [key, update] of Object.entries(frame.turns || {})) {
+          const tools = new Map((turns[key]?.tools || []).map(tool => [tool.id, tool]));
+          for (const tool of update.tools) tools.set(tool.id, tool);
+          turns[key] = { ...turns[key], ...update, tools: Array.from(tools.values()) };
+        }
+        result.turns = turns;
+      }
+      return result;
+    }
+
     /** Shared per-session activity & metadata store backed by SSE with fetch fallback. */
     const activityStore = {
       data: new Map(),
@@ -287,17 +364,36 @@ window.__ModuleLoader__.load({
       inflight: new Map(),
       sources: new Map(),
       fallback: new Set(),
+      polls: new Map(),
+      trim() {
+        for (const id of this.data.keys()) {
+          if (this.data.size <= 12) break;
+          if (!this.listeners.has(id) && !this.observers.has(id)) this.data.delete(id);
+        }
+      },
+      syncPoll(id) {
+        const active = this.listeners.has(id) && !this.sources.has(id) && this.data.get(id)?.active;
+        if (active && !this.polls.has(id)) {
+          this.polls.set(id, setInterval(() => { void this.load(id); }, 1200));
+        } else if (!active && this.polls.has(id)) {
+          clearInterval(this.polls.get(id));
+          this.polls.delete(id);
+        }
+      },
       subscribe(sessionId, listener) {
         let set = this.listeners.get(sessionId);
         if (!set) { set = new Set(); this.listeners.set(sessionId, set); }
         set.add(listener);
         this.ensureStream(sessionId);
+        this.syncPoll(sessionId);
         return () => {
           set.delete(listener);
           if (set.size === 0) {
             this.listeners.delete(sessionId);
             this.fallback.delete(sessionId);
             this.closeStream(sessionId);
+            this.syncPoll(sessionId);
+            this.trim();
           }
         };
       },
@@ -310,6 +406,7 @@ window.__ModuleLoader__.load({
         return () => {
           set.delete(listener);
           if (set.size === 0) this.observers.delete(sessionId);
+          this.trim();
         };
       },
       ensureStream(sessionId) {
@@ -317,23 +414,32 @@ window.__ModuleLoader__.load({
         const ES = typeof window !== 'undefined' ? window.EventSource : undefined;
         if (typeof ES !== 'function') return;
         try {
-          const source = new ES(endpoint + 'events?sessionId=' + encodeURIComponent(sessionId));
-          let received = false;
+          const source = new ES(endpoint + 'events?sessionId=' + encodeURIComponent(sessionId) + '&v=2');
+          // HTTP may race the stream. Always merge against this stream's
+          // own baseline, even if a more recent GET is already displayed.
+          let baseline;
           let failures = 0;
           source.addEventListener('activity', event => {
-            received = true;
-            failures = 0;
+            if (this.sources.get(sessionId) !== source) return;
             try {
-              const body = JSON.parse(event.data);
-              if (body && body.ok) {
-                this.data.set(sessionId, body);
-                this.notify(sessionId);
+              const frame = JSON.parse(event.data);
+              if (!frame.ok || (frame.sessionId && frame.sessionId !== sessionId)) return;
+              if (baseline && baseline.activityEpoch === frame.activityEpoch && frame.revision <= baseline.revision) return;
+              baseline = mergeFrame(baseline, frame);
+              if (baseline) {
+                failures = 0;
+                this.receive(sessionId, baseline);
+                return;
               }
-            } catch { /* ignore malformed SSE payload */ }
+            } catch { /* Reopen to recover from a lost or malformed frame. */ }
+            this.closeStream(sessionId);
+            this.ensureStream(sessionId);
+            void this.load(sessionId);
           });
           source.onerror = () => {
+            if (this.sources.get(sessionId) !== source) return;
             failures += 1;
-            if (source.readyState === 2 || (!received && failures >= 3)) {
+            if (source.readyState === 2 || failures >= 3) {
               this.fallback.add(sessionId);
               this.closeStream(sessionId);
               this.notify(sessionId);
@@ -354,26 +460,52 @@ window.__ModuleLoader__.load({
       dispose() {
         for (const sessionId of Array.from(this.sources.keys())) this.closeStream(sessionId);
         this.fallback.clear();
+        for (const timer of this.polls.values()) clearInterval(timer);
+        this.polls.clear();
+        this.listeners.clear();
+        this.observers.clear();
+        this.data.clear();
       },
       notify(sessionId) {
+        this.syncPoll(sessionId);
+        this.trim();
         const set = this.listeners.get(sessionId);
         if (set) for (const fn of set) fn();
         const obs = this.observers.get(sessionId);
         if (obs) for (const fn of obs) fn();
       },
-      async load(sessionId) {
+      applyQuota(sessionId, result) {
+        const current = this.data.get(sessionId);
+        if (!current || current.activityEpoch !== result.activityEpoch) return;
+        const next = withAntigravityQuota(current, result.quota);
+        if (next === current) return;
+        this.data.set(sessionId, next);
+        this.notify(sessionId);
+      },
+      receive(sessionId, body, pending) {
+        if (!body?.ok || (body.sessionId && body.sessionId !== sessionId)) return null;
+        const current = this.data.get(sessionId);
+        if (body.activityEpoch && body.activityEpoch === current?.activityEpoch) {
+          if (body.revision <= current.revision) return current;
+          body = withAntigravityQuota(body, current.meta?.antigravity?.quota);
+        } else if (pending && pending.previous !== current) {
+          // An SSE update overtook this GET on a legacy or reloaded host.
+          return current;
+        }
+        this.data.delete(sessionId);
+        this.data.set(sessionId, body);
+        this.notify(sessionId);
+        return body;
+      },
+      async load(sessionId, { fresh = false } = {}) {
         if (!sessionId || typeof fetch !== 'function') return null;
+        // A read started before a mode change may still contain the old selection.
+        if (fresh) await this.inflight.get(sessionId);
         if (this.inflight.has(sessionId)) return this.inflight.get(sessionId);
-        const task = fetch(endpoint + 'activity?sessionId=' + encodeURIComponent(sessionId), { cache: 'no-store' })
+        const pending = { previous: this.data.get(sessionId) };
+        const task = fetch(endpoint + 'activity?sessionId=' + encodeURIComponent(sessionId) + '&v=2', { cache: 'no-store' })
           .then(res => res.json())
-          .then(body => {
-            if (body && body.ok) {
-              this.data.set(sessionId, body);
-              this.notify(sessionId);
-              return body;
-            }
-            return null;
-          })
+          .then(body => this.receive(sessionId, body, pending))
           .catch(() => null)
           .finally(() => { this.inflight.delete(sessionId); });
         this.inflight.set(sessionId, task);
@@ -381,9 +513,13 @@ window.__ModuleLoader__.load({
       },
     };
 
-    function useOracActivity(sessionId, enabled, triggerKey) {
+    function useOracActivity(sessionId, enabled, triggerKey, turn) {
+      // A historical card keeps just its own turn. A quota event or an
+      // unrelated tool must not render every open card in a long session.
+      const select = snap => turn == null || !snap ? snap
+        : { sessionId, turns: { [turn]: snap.turns?.[turn] } };
       const [state, setState] = useState(() => ({
-        snap: sessionId ? activityStore.data.get(sessionId) ?? null : null,
+        snap: sessionId ? select(activityStore.data.get(sessionId) ?? null) : null,
         streaming: sessionId ? activityStore.sources.has(sessionId) : false,
       }));
       useEffect(() => {
@@ -393,9 +529,12 @@ window.__ModuleLoader__.load({
           if (!alive) return;
           const nextSnap = activityStore.data.get(sessionId) ?? null;
           const nextStreaming = activityStore.sources.has(sessionId);
-          setState(prev => (prev.snap === nextSnap && prev.streaming === nextStreaming
-            ? prev
-            : { snap: nextSnap, streaming: nextStreaming }));
+          setState(prev => {
+            if (turn != null && prev.snap?.sessionId === sessionId
+              && prev.snap.turns[turn] === nextSnap?.turns?.[turn]) return prev;
+            return prev.snap === nextSnap && prev.streaming === nextStreaming ? prev
+              : { snap: select(nextSnap), streaming: nextStreaming };
+          });
         };
         const unsub = activityStore.subscribe(sessionId, sync);
         sync();
@@ -403,15 +542,11 @@ window.__ModuleLoader__.load({
           void activityStore.load(sessionId);
         }
         return () => { alive = false; unsub(); };
-      }, [sessionId, enabled, triggerKey]);
+      }, [sessionId, enabled, triggerKey, turn]);
 
-      useEffect(() => {
-        if (!sessionId || !enabled || !state.snap?.active || state.streaming) return undefined;
-        const timer = setInterval(() => { void activityStore.load(sessionId); }, 1200);
-        return () => clearInterval(timer);
-      }, [sessionId, enabled, state.snap?.active, state.streaming]);
-
-      return state.snap;
+      // A reused dock can render before the new session's effect subscribes.
+      return state.snap?.sessionId && state.snap.sessionId !== sessionId
+        ? activityStore.data.get(sessionId) ?? null : state.snap;
     }
 
     const DSH_MARK = 'M22.9168 1.43018C22.6713 1.31018 22.5658 1.53918 22.4223 1.65519C22.3733 1.69269 22.3318 1.74169 22.2903 1.78669C21.9317 2.1697 21.5127 2.42121 20.9657 2.39121C20.1657 2.34621 19.4827 2.59771 18.8787 3.20973C18.7502 2.45521 18.3236 2.0047 17.6746 1.71569C17.3351 1.56568 16.9916 1.41518 16.7536 1.08867C16.5876 0.856163 16.5421 0.597155 16.4591 0.341647C16.4061 0.187643 16.3536 0.0301382 16.1761 0.00363739C15.9836 -0.0263635 15.9081 0.135141 15.8326 0.270145C15.5306 0.822162 15.4136 1.43018 15.4251 2.0462C15.4516 3.43174 16.0366 4.53527 17.1991 5.3203C17.3311 5.4103 17.3651 5.5003 17.3236 5.63181C17.2441 5.90231 17.1501 6.16482 17.0671 6.43533C17.0141 6.60784 16.9351 6.64584 16.7501 6.57033C16.1121 6.30383 15.5611 5.90931 15.074 5.4328C14.2475 4.63328 13.5 3.75075 12.568 3.05973C12.349 2.89822 12.13 2.74822 11.9034 2.60522C10.9524 1.68169 12.028 0.923165 12.277 0.833162C12.5375 0.739159 12.3675 0.41615 11.5259 0.42015C10.6844 0.42365 9.91439 0.705658 8.93286 1.08117C8.78935 1.13767 8.63835 1.17867 8.48384 1.21267C7.59332 1.04367 6.66829 1.00617 5.70226 1.11517C3.88321 1.31768 2.43016 2.1777 1.36213 3.64575C0.0790928 5.4103 -0.222916 7.41536 0.146595 9.50642C0.535106 11.7105 1.66014 13.535 3.38869 14.9616C5.18125 16.4406 7.24581 17.1657 9.60138 17.0266C11.0319 16.9441 12.6245 16.7526 14.421 15.2321C14.874 15.4576 15.3496 15.5476 16.1381 15.6151C16.7456 15.6716 17.3306 15.5851 17.7836 15.4911C18.4931 15.3411 18.4441 14.6841 18.1876 14.5636C16.1081 13.595 16.5646 13.9891 16.1496 13.67C17.2061 12.42 18.8202 10.1979 19.3182 7.17235C19.3672 6.83834 19.4297 6.36783 19.4222 6.09732C19.4182 5.93231 19.4562 5.86831 19.6447 5.84931C20.1657 5.78931 20.6712 5.64681 21.1357 5.3913C22.4833 4.65528 23.0268 3.44624 23.1548 1.9972C23.1738 1.77569 23.1508 1.54668 22.9168 1.43018ZM11.1749 14.4736C9.15936 12.889 8.18184 12.3675 7.77832 12.39C7.40081 12.4125 7.46881 12.8445 7.55182 13.126C7.63882 13.404 7.75182 13.5955 7.91033 13.8396C8.01983 14.0011 8.09533 14.2411 7.80083 14.4216C7.15181 14.8231 6.02327 14.2866 5.97027 14.2601C4.65673 13.4865 3.5587 12.4655 2.78467 11.069C2.03715 9.72493 1.60314 8.28289 1.53164 6.74384C1.51264 6.37233 1.62214 6.24082 1.99215 6.17332C2.47916 6.08332 2.98118 6.06432 3.46769 6.13582C5.52476 6.43633 7.27581 7.35586 8.74385 8.8129C9.58188 9.64243 10.2159 10.634 10.8689 11.6025C11.5634 12.631 12.3105 13.611 13.262 14.4146C13.598 14.6961 13.866 14.9101 14.1225 15.0681C13.349 15.1546 12.058 15.1731 11.1749 14.4746L11.1749 14.4736ZM12.141 8.25988C12.141 8.09488 12.273 7.96338 12.439 7.96338C12.4765 7.96338 12.5105 7.97088 12.541 7.98188C12.5825 7.99688 12.6205 8.01938 12.6505 8.05338C12.7035 8.10588 12.7335 8.18088 12.7335 8.25988C12.7335 8.42489 12.6015 8.55639 12.4355 8.55639C12.2695 8.55639 12.141 8.42489 12.141 8.25988ZM15.1415 9.79893C14.949 9.87793 14.7565 9.94544 14.5715 9.95294C14.2845 9.96794 13.9715 9.85143 13.8015 9.70893C13.5375 9.48742 13.3485 9.36342 13.2695 8.97691C13.2355 8.8119 13.2545 8.55639 13.2845 8.40989C13.3525 8.09438 13.277 7.89187 13.0545 7.70787C12.8735 7.55786 12.643 7.51636 12.39 7.51636C12.2955 7.51636 12.209 7.47486 12.1445 7.44136C12.039 7.38886 11.9519 7.25735 12.035 7.09585C12.0615 7.04335 12.19 6.91584 12.22 6.89334C12.5635 6.69784 12.9595 6.76184 13.326 6.90834C13.6655 7.04735 13.9225 7.30236 14.292 7.66287C14.6695 8.09838 14.7375 8.21838 14.9525 8.54539C15.1225 8.8009 15.277 9.06341 15.3831 9.36392C15.4471 9.55142 15.3641 9.70493 15.1415 9.79893Z';
@@ -558,7 +693,7 @@ window.__ModuleLoader__.load({
           try { await ctx.uiWorkspace.archiveSession(sessionId, { stopActivity: true }); } catch { /* best effort */ }
           throw error;
         }
-        started.set(sessionId, route);
+        rememberStarted(sessionId, route);
         ctx.uiWorkspace.openSession(sessionId);
         return sessionId;
       }
@@ -612,23 +747,24 @@ window.__ModuleLoader__.load({
         return startAgent(workspaceId, codexCli, sessionId => api('codex-cli', { ...payload, sessionId }));
       }
 
-      async function listAntigravityHistory(workspaceId) {
+      async function listHistory(workspaceId, agent = 'antigravity') {
         if (!workspaceId) return [];
-        const data = await api('history?agent=antigravity&workspaceId=' + encodeURIComponent(workspaceId));
+        const data = await api('history?agent=' + encodeURIComponent(agent) + '&workspaceId=' + encodeURIComponent(workspaceId));
         return Array.isArray(data.sessions) ? data.sessions : [];
       }
 
-      async function importAntigravity(workspaceId, agySessionId, title) {
-        if (!workspaceId || !agySessionId) throw new Error('Missing workspace or Antigravity session.');
-        const data = await api('history/import', { agent: 'antigravity', workspaceId, agySessionId, title });
-        started.set(data.sessionId, agy);
+      async function importHistory(workspaceId, externalId, title, agent = 'antigravity') {
+        if (!workspaceId || !externalId) throw new Error('Missing workspace or session.');
+        const data = await api('history/import', { agent, workspaceId, title,
+          ...(agent === 'antigravity' ? { agySessionId: externalId } : { externalId }) });
+        started.set(data.sessionId, agent === 'codex-cli' ? codexCli : agent === 'claude-code' ? claude : agy);
         ctx.uiWorkspace.openSession(data.sessionId);
         return data.sessionId;
       }
 
       async function setAntigravityMode(sessionId, mode) {
         const result = await api('session/mode', { sessionId, mode });
-        void activityStore.load(sessionId);
+        await activityStore.load(sessionId, { fresh: true });
         return result;
       }
 
@@ -663,8 +799,15 @@ window.__ModuleLoader__.load({
       return {
         listModels, resolveModel, startNative, startMiniMax,
         listCodex, startCodex,
-        listAntigravity, startAntigravity, listAntigravityHistory, importAntigravity, setAntigravityMode,
+        listAntigravity, startAntigravity, listHistory, importHistory, setAntigravityMode,
+        listAntigravityHistory: listHistory, importAntigravity: importHistory,
         setSessionMode: setAntigravityMode,
+        async refreshQuota(sessionId, provider, automatic = false) {
+          const result = await api('quota/refresh', { sessionId, provider, ...(automatic ? { automatic: true } : {}) });
+          if (provider === agy && result.quota) activityStore.applyQuota(sessionId, result);
+          else if (!liveQuotaStream(sessionId)) await activityStore.load(sessionId, { fresh: true });
+          return result;
+        },
         listClaudeCode, startClaudeCode,
         listCodexCli, startCodexCli,
         selectSessionModel,
@@ -738,7 +881,8 @@ window.__ModuleLoader__.load({
       const [codexCliLoading, setCodexCliLoading] = useState(false);
       const [codexCliModel, setCodexCliModel] = useState(() => readStoredModel(CODEX_CLI_MODEL_KEY));
       const [codexCliEffort, setCodexCliEffort] = useState(() => readStoredModel(CODEX_CLI_EFFORT_KEY));
-      const [showHistory, setShowHistory] = useState(false);
+      const [showHistory, setShowHistory] = useState('');
+      const [search, setSearch] = useState('');
       const [historyItems, setHistoryItems] = useState(null);
       const [historyError, setHistoryError] = useState('');
       const [customAgents, setCustomAgents] = useState([]);
@@ -768,7 +912,7 @@ window.__ModuleLoader__.load({
         setError('');
         setBusy('');
         setMiniError('');
-        setShowHistory(false);
+        setShowHistory('');
         setHistoryItems(null);
         setHistoryError('');
         setPickedId(pendingWorkspaceId || '');
@@ -828,7 +972,8 @@ window.__ModuleLoader__.load({
         let alive = true;
         setHistoryItems(null);
         setHistoryError('');
-        actions.listAntigravityHistory(workspaceId)
+        setSearch('');
+        actions.listHistory(workspaceId, showHistory)
           .then(items => { if (alive) setHistoryItems(items); })
           .catch(cause => { if (alive) { setHistoryError(cause instanceof Error ? cause.message : String(cause)); setHistoryItems([]); } });
         return () => { alive = false; };
@@ -837,7 +982,8 @@ window.__ModuleLoader__.load({
       if (!open) return null;
 
       const profile = profiles && (profiles.find(entry => entry.id === profileId) || profiles[0]);
-      const label = entry => [entry.alias, entry.model, entry.effort, t(entry.native ? 'codexNative' : 'codexTools')]
+      const label = entry => [entry.alias, entry.model, entry.effort, t(entry.native ? 'codexNative' : 'codexTools'),
+        ...((buildWindowQuota(entry.rateLimits, t)?.items || []).map(q => q.shortLabel + ' ' + q.remaining + '%'))]
         .filter(Boolean).join(' · ');
       const codexHint = !workspaceId ? t('noWorkspace') : profiles === null ? t('codexLoading')
         : profiles === false ? t('codexMissing') : !profile ? t('codexSetup') : '';
@@ -899,7 +1045,7 @@ window.__ModuleLoader__.load({
           else if (kind === 'antigravity') await actions.startAntigravity(workspaceId, selected, selectedEffort);
           else if (kind === 'claude-code') await actions.startClaudeCode(workspaceId, selectedClaude, selectedClaudeEffort);
           else if (kind === 'codex-cli') await actions.startCodexCli(workspaceId, selectedCodexCli, selectedCodexCliEffort);
-          else if (kind === 'antigravity-import') await actions.importAntigravity(workspaceId, extra.sessionId, extra.title);
+          else if (kind === 'history-import') await actions.importHistory(workspaceId, extra.sessionId, extra.title, showHistory);
           else if (kind.startsWith('custom:')) await actions.startCustomAgent(extra.id, workspaceId, extra.model);
           else await actions.startMiniMax(workspaceId, modelId);
           setOpen(false);
@@ -919,7 +1065,12 @@ window.__ModuleLoader__.load({
         }, entries.map(entry => h('option', { key: entry.id, value: entry.id }, entry.label)));
       }
 
+      const needle = search.trim().toLowerCase();
+      const matches = historyItems?.filter(item => [item.sessionId, item.title, item.preview]
+        .some(value => value?.toLowerCase().includes(needle))) || [];
+
       function card(kind, title, body, mark, hint, control, extra) {
+        const history = ['antigravity', 'codex-cli', 'claude-code'].includes(kind);
         return h('div', { key: kind, className: 'dshmc-option' + (hint ? ' is-unavailable' : '') },
           h('button', {
             type: 'button', 'data-agent': kind, className: 'dshmc-card',
@@ -931,7 +1082,11 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dshmc-card-title' }, title),
             hint ? null : h('span', { className: 'dshmc-card-go' }, busy === kind ? t('starting') : t('choose') + ' →')),
           h('span', { className: 'dshmc-card-body' }, hint || body)),
-          !hint && control ? h('div', { className: 'dshmc-control' }, control) : null);
+          !hint && (control || history) ? h('div', { className: 'dshmc-control' }, control,
+            history && h('button', {
+              type: 'button', className: 'dshmc-link', disabled: !!busy, 'aria-expanded': showHistory === kind,
+              onClick: () => { setHistoryItems(null); setShowHistory(v => v === kind ? '' : kind); },
+            }, showHistory === kind ? t('agyHistoryHide') : t('agyHistory'))) : null);
       }
 
       return h('div', {
@@ -982,13 +1137,7 @@ window.__ModuleLoader__.load({
                 })), value => {
                   setGravityEffort(value);
                   storeModel(value, AGY_EFFORT_KEY);
-                }, 'dshmc-select-effort') : null),
-              h('button', {
-                type: 'button',
-                className: 'dshmc-link',
-                disabled: !!busy,
-                onClick: () => setShowHistory(v => !v),
-              }, showHistory ? t('agyHistoryHide') : t('agyHistory')))),
+                }, 'dshmc-select-effort') : null))),
           card('claude-code', 'Claude Code CLI', claudeState?.error ? t('claudeCatalog') : t('claudeBody'),
             h(ClaudeMark, { size: 19 }), claudeHint,
             claudeModels.length > 0 && h('div', { className: 'dshmc-control-row' },
@@ -1032,21 +1181,24 @@ window.__ModuleLoader__.load({
               })), value => setCustomModels(prev => ({ ...prev, [agent.id]: value }))),
               { id: agent.id, model: chosen });
           })),
-        showHistory && !gravityHint ? h('div', { className: 'dshmc-history' },
+        showHistory && workspaceId ? h('div', { className: 'dshmc-history' },
+          h('input', { type: 'search', className: 'dshmc-select', placeholder: t('historySearch'),
+            'aria-label': t('historySearch'), value: search, onChange: e => setSearch(e.target.value) }),
           historyItems === null
             ? h('div', { className: 'dshmc-history-note' }, t('agyHistoryLoading'))
             : historyError
               ? h('div', { className: 'dshmc-history-err' }, historyError)
-              : historyItems.length === 0
+              : matches.length === 0
                 ? h('div', { className: 'dshmc-history-note' }, t('agyHistoryEmpty'))
-                : historyItems.slice(0, 8).map(item => h('div', { key: item.sessionId, className: 'dshmc-history-row' },
-                  h('span', { className: 'dshmc-history-title', title: item.title }, item.title),
+                : matches.map(item => h('div', { key: item.sessionId, className: 'dshmc-history-row' },
+                  h('span', { className: 'dshmc-history-title', title: item.title }, item.title,
+                    item.preview && h('small', { title: item.preview }, item.preview)),
                   h('button', {
                     type: 'button',
                     className: 'dshmc-history-btn',
                     disabled: !!busy,
-                    onClick: () => { void run('antigravity-import', item); },
-                  }, busy === 'antigravity-import' ? t('starting') : t('agyHistoryImport'))))) : null,
+                    onClick: () => { void run('history-import', item); },
+                  }, busy === 'history-import' ? t('starting') : t(item.imported ? 'historyOpen' : 'agyHistoryImport'))))) : null,
         error ? h('div', { className: 'dshmc-error', role: 'alert' }, `${t('failed')} — ${error}`) : null,
         h('div', { className: 'dshmc-dialog-foot' },
           retry || error ? h('button', {
@@ -1068,13 +1220,16 @@ window.__ModuleLoader__.load({
       return fromSummary || fromSnapshot;
     }
 
-    function providerOf(useSessions, sessionId) {
-      if (typeof useSessions !== 'function' || !sessionId) return started.get(sessionId);
-      return useSessions((state) => {
+    function useSessionSelection(useSessions, sessionId) {
+      if (typeof useSessions !== 'function' || !sessionId) return;
+      return useSessions(state => {
         const selection = selectionOf(state, sessionId);
-        const chosen = selection ? (selection.next || selection.lastUsed) : undefined;
-        return chosen?.provider || started.get(sessionId);
+        return selection?.next || selection?.lastUsed;
       });
+    }
+
+    function providerOf(useSessions, sessionId) {
+      return useSessionSelection(useSessions, sessionId)?.provider || started.get(sessionId);
     }
 
     function agentMarkFor(route, size = 13) {
@@ -1083,6 +1238,223 @@ window.__ModuleLoader__.load({
       if (route === claude) return h(ClaudeMark, { size });
       if (typeof route === 'string' && route.startsWith('acp:')) return h(AcpMark, { size });
       return h(Mark, { size: Math.max(12, size - 1) });
+    }
+
+    // A preview is available before approval. Only completed operations
+    // contribute to the applied line totals in either header.
+    function summarizeTools(tools) {
+      let totalAdd = 0;
+      let totalDel = 0;
+      let approval;
+      let running;
+      let queued;
+      for (const tool of tools) {
+        if (tool.status === 'approval') approval = tool;
+        if (tool.status === 'running') running = tool;
+        if (tool.status === 'queued') queued = tool;
+        if (tool.status === 'completed' && tool.diff) {
+          totalAdd += tool.diff.added || 0;
+          totalDel += tool.diff.removed || 0;
+        }
+      }
+      return { totalAdd, totalDel, active: approval || running || queued };
+    }
+
+    function duration(from, to) {
+      const seconds = Math.max(0, Math.floor((to - from) / 1000));
+      const pad = n => String(n).padStart(2, '0');
+      return pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+    }
+
+    function useClock(running) {
+      const [now, setNow] = useState(Date.now);
+      useEffect(() => {
+        if (!running) return;
+        setNow(Date.now());
+        const id = setInterval(() => setNow(Date.now()), 1000);
+        return () => clearInterval(id);
+      }, [running]);
+      return now;
+    }
+
+    function Elapsed({ bucket }) {
+      const now = useClock(bucket.status === 'running' && !!bucket.startedAt);
+      if (bucket.status !== 'running' && !bucket.finishedAt) return null;
+      return bucket.startedAt ? h('span', { className: 'dshmc-elapsed' },
+        duration(bucket.startedAt, bucket.finishedAt ?? now)) : null;
+    }
+
+    function ToolElapsed({ startedAt, finishedAt, running }) {
+      const active = running && finishedAt == null;
+      const now = useClock(active);
+      if (!startedAt || (!finishedAt && !running)) return null;
+      return h('span', { className: 'dshmc-elapsed' }, duration(startedAt, finishedAt ?? now));
+    }
+
+    // DSH renders file:// destinations as regular anchors. Keep the original
+    // Markdown and use the same session-scoped preview as a tool's file path.
+    function localFileTarget(href) {
+      const match = /^file:\/\/(?:localhost)?(\/(?!\/)[^?#]+)(?:#(.*))?$/i.exec(href);
+      if (!match || /%2f|%5c/i.test(match[1])) return;
+      let path;
+      try { path = decodeURIComponent(match[1]); } catch { return; }
+      if (/[\\\u0000-\u001f\u007f]/.test(path)) return;
+      if (/^\/[a-z]:\//i.test(path)) path = path.slice(1);
+      const line = Number(/^L(\d+)(?:-L\d+)?$/.exec(match[2])?.[1]);
+      return { path, line: Number.isSafeInteger(line) && line > 0 ? line : undefined };
+    }
+
+    const fileOpeners = new WeakMap();
+
+    function openReplyFile(event) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const link = event.target.closest?.('a[href^="file://" i]');
+      const row = link?.closest('[data-chat-flow-kind]');
+      if (row?.dataset.chatFlowKind !== 'assistant-step') return;
+      if (row.closest('[data-conversation-scroll]') !== event.currentTarget.closest('[data-conversation-scroll]')) return;
+      const openFile = fileOpeners.get(event.currentTarget)?.get(row.dataset.chatTurn);
+      const target = openFile && localFileTarget(link.getAttribute('href'));
+      if (!target) return;
+      event.preventDefault();
+      if (target.line === undefined) void openFile(target.path);
+      else void openFile(target.path, { line: target.line });
+    }
+
+    // One listener per chat view, even with long history or several panes
+    // displaying the same turn number. The turn tail owns the openFile callback.
+    function useReplyFileLinks(turn, openFile) {
+      const ref = useRef(null);
+      useEffect(() => {
+        const flow = ref.current?.closest('[data-chat-flow]');
+        if (!flow || !turn || typeof openFile !== 'function') return;
+        let openers = fileOpeners.get(flow);
+        if (!openers) {
+          openers = new Map();
+          fileOpeners.set(flow, openers);
+          flow.addEventListener('click', openReplyFile);
+        }
+        const key = String(turn);
+        openers.set(key, openFile);
+        return () => {
+          openers.delete(key);
+          if (!openers.size) {
+            flow.removeEventListener('click', openReplyFile);
+            fileOpeners.delete(flow);
+          }
+        };
+      }, [turn, openFile]);
+      return ref;
+    }
+
+    function pathLink(path, openFile, t) {
+      if (!path) return null;
+      return typeof openFile === 'function' ? h('button', {
+        type: 'button', className: 'dshmc-tool-path', title: t('openInSidebar') + ': ' + path,
+        onClick: () => { void openFile(path); },
+      }, path) : h('span', { className: 'dshmc-tool-path is-static', title: path }, path);
+    }
+
+    function CopyText({ text, t }) {
+      const [result, setResult] = useState('');
+      return h('button', { type: 'button', className: 'dshmc-action', onClick: async () => {
+        try { await navigator.clipboard.writeText(text); setResult('copied'); }
+        catch { setResult('copyFailed'); }
+      } }, t(result || 'copy'));
+    }
+
+    function ToolDetails({ sessionId, turn, tool, t }) {
+      const [open, setOpen] = useState(false);
+      const [detail, setDetail] = useState(null);
+      const [retry, setRetry] = useState(0);
+      useEffect(() => {
+        if (!tool.hasDetails || !open) {
+          setDetail(null);
+          return;
+        }
+        const controller = new AbortController();
+        setDetail(null);
+        const params = new URLSearchParams({ sessionId, turn, toolId: tool.id });
+        fetch(endpoint + 'activity/detail?' + params, { cache: 'no-store', signal: controller.signal })
+          .then(res => res.json())
+          .then(body => { if (!controller.signal.aborted) setDetail(body.tool || false); })
+          .catch(() => { if (!controller.signal.aborted) setDetail(false); });
+        return () => controller.abort();
+      }, [sessionId, turn, tool.id, tool.version, open, retry, tool.hasDetails]);
+      if (!(tool.hasDetails || tool.command || tool.output || tool.diff?.text)) return null;
+      const item = tool.hasDetails ? detail : tool;
+      return h('details', { className: 'dshmc-tool-out', onToggle: e => setOpen(e.currentTarget.open) },
+        h('summary', null, t('toolDetails'), tool.diff ? '  +' + tool.diff.added + ' −' + tool.diff.removed : ''),
+        open && (item === false ? h('button', { type: 'button', className: 'dshmc-action',
+          onClick: () => setRetry(n => n + 1) }, t('retryDetails'))
+          : !item ? '…' : h(React.Fragment, null,
+            item.command && h('div', null, h(CopyText, { text: item.command, t }), h('code', { className: 'dshmc-tool-cmd' }, item.command)),
+            item.diff?.text && h(DiffBlock, { diff: item.diff }),
+            item.output && h('div', null, t('toolOutput'), h(CopyText, { text: item.output, t }), h('pre', null, item.output)))));
+    }
+
+    function turnFiles(bucket) {
+      if (Array.isArray(bucket.files)) return bucket.files;
+      const files = new Map();
+      for (const tool of bucket.tools) {
+        if (tool.status !== 'completed' || !tool.diff) continue;
+        for (const change of tool.diff.files ?? [tool.diff]) {
+          const path = change.path || tool.path;
+          if (!path) continue;
+          const row = files.get(path) || { path, added: 0, removed: 0 };
+          row.added += change.added || 0;
+          row.removed += change.removed || 0;
+          files.set(path, row);
+        }
+      }
+      return Array.from(files.values());
+    }
+
+    function ToolList({ sessionId, turn, bucket, openFile, t }) {
+      const [selected, setSelected] = useState('allTools');
+      const filter = ['failedTools', 'changedFiles'].includes(selected) ? selected : 'allTools';
+      const running = bucket.status === 'running';
+      const list = useRef(null);
+      const follow = useRef(true);
+      const tools = bucket.tools;
+      const last = tools.at(-1);
+      useEffect(() => {
+        if (running && follow.current && list.current && filter === 'allTools') {
+          list.current.scrollTop = list.current.scrollHeight;
+        }
+      }, [running, tools.length, last?.version, filter]);
+      const groups = [];
+      for (const tool of tools) {
+        if (filter === 'failedTools' && !['failed', 'declined', 'stopped'].includes(tool.status)) continue;
+        const prev = groups.at(-1);
+        if (prev && prev[0].name === tool.name && prev[0].status === 'completed' && tool.status === 'completed') prev.push(tool);
+        else groups.push([tool]);
+      }
+      const files = turnFiles(bucket);
+      const row = tool => h('div', { key: tool.id, className: 'dshmc-tool-row' },
+        h('div', { className: 'dshmc-tool-head' },
+          h('span', { className: 'dshmc-tool-dot is-' + (tool.status || 'running') }),
+          h('span', { className: 'dshmc-tool-name', title: tool.name }, tool.name),
+          pathLink(tool.path, openFile, t),
+          h(ToolElapsed, { startedAt: tool.startedAt, finishedAt: tool.finishedAt, running }),
+          h('span', { className: 'dshmc-tool-state' }, t(STATUS_KEYS[tool.status] || 'toolRunning'))),
+        h(ToolDetails, { sessionId, turn, tool, t }));
+      return h(React.Fragment, null,
+        h('div', { className: 'dshmc-tools-filter' },
+          ...['allTools', 'failedTools', 'changedFiles'].map(key => h('button', {
+            key, type: 'button', className: 'dshmc-action', 'aria-pressed': filter === key,
+            onClick: () => { follow.current = true; setSelected(key); },
+          }, t(key), key === 'changedFiles' ? ' ' + files.length : '')),
+          filter === 'changedFiles' && t(Array.isArray(bucket.files) ? 'netChanges' : 'totalEdits')),
+        h('div', { ref: list, className: 'dshmc-tools-list', onScroll: e => {
+          const el = e.currentTarget;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 12;
+        } }, filter === 'changedFiles'
+          ? files.length ? files.map(({ path, added, removed }, i) => h('div', { key: i, className: 'dshmc-tool-head' },
+            pathLink(path, openFile, t), h('span', { className: 'dshmc-diff-stats' },
+              h('span', { className: 'is-add' }, '+' + added), h('span', { className: 'is-del' }, '−' + removed)))) : t('noChanges')
+          : groups.length ? groups.map(group => group.length < 3 ? group.map(row)
+            : h('details', { key: group[0].id, className: 'dshmc-tool-group' },
+              h('summary', null, group[0].name + ' × ' + group.length), group.map(row))) : t('noFailures')));
     }
 
     /** Real-time running tool progress dock above the composer while an ORAC turn is active. */
@@ -1101,12 +1473,14 @@ window.__ModuleLoader__.load({
       const tools = Array.isArray(bucket?.tools) ? bucket.tools : [];
       if (!tools.length) return null;
 
-      const current = tools.findLast(tool => tool.status === 'running' || tool.status === 'approval') || tools[tools.length - 1];
-      let totalAdd = 0;
-      let totalDel = 0;
-      for (const tool of tools) {
-        if (tool.diff) { totalAdd += tool.diff.added || 0; totalDel += tool.diff.removed || 0; }
-      }
+      const { totalAdd, totalDel, active } = summarizeTools(tools);
+      const approval = Object.values(activity.approvals ?? {}).at(-1);
+      const last = tools.at(-1);
+      const current = approval ? { ...approval, status: 'approval' }
+        : active || (['declined', 'stopped', 'failed'].includes(last.status) ? last : null);
+      const state = current?.status ?? 'thinking';
+      const label = state === 'running' ? t('liveWorking') : t(STATUS_KEYS[state] || 'liveThinking');
+      const pulse = state === 'running' || state === 'thinking';
 
       return h('div', { className: 'dshmc-live' },
         h('button', {
@@ -1115,34 +1489,17 @@ window.__ModuleLoader__.load({
           'aria-expanded': expanded ? 'true' : 'false',
           onClick: () => setExpanded(v => !v),
         },
-        h('span', { className: 'dshmc-tool-dot is-running dshmc-pulse' }),
+        h('span', { className: 'dshmc-tool-dot is-' + state + (pulse ? ' dshmc-pulse' : '') }),
         h('span', { className: 'dshmc-tools-icon' }, agentMarkFor(route, 13)),
-        h('span', { className: 'dshmc-live-title' }, `${t('liveWorking')}: ${current.name}`),
-        current.path ? h('span', { className: 'dshmc-live-path' }, current.path) : null,
-        h('span', { className: 'dshmc-live-count' }, `${tools.length} ${t('toolsSummary')}`),
+        h('span', { className: 'dshmc-live-title' }, current?.name ? label + ' · ' + current.name : label),
+        current?.path ? h('span', { className: 'dshmc-live-path' }, current.path) : null,
+        h(Elapsed, { bucket }),
+        h('span', { className: 'dshmc-live-count', title: t('totalEdits') }, `${tools.length} ${t('toolsSummary')}`),
         (totalAdd > 0 || totalDel > 0) ? h('span', { className: 'dshmc-diff-stats' },
           totalAdd > 0 ? h('span', { className: 'is-add' }, '+' + String(totalAdd)) : null,
           totalDel > 0 ? h('span', { className: 'is-del' }, '-' + String(totalDel)) : null) : null,
         h('span', { className: 'dshmc-tools-chev', 'aria-hidden': 'true' }, expanded ? '▴' : '▾')),
-        expanded ? h('div', { className: 'dshmc-tools-list' }, tools.map(tool => {
-          const statusKey = STATUS_KEYS[tool.status] || 'toolRunning';
-          return h('div', { key: tool.id, className: 'dshmc-tool-row' },
-            h('div', { className: 'dshmc-tool-head' },
-              h('span', { className: 'dshmc-tool-dot is-' + (tool.status || 'running') }),
-              h('span', { className: 'dshmc-tool-name' }, tool.name),
-              tool.path ? (typeof openFile === 'function' ? h('button', {
-                type: 'button',
-                className: 'dshmc-tool-path',
-                title: t('openInSidebar') + ': ' + tool.path,
-                onClick: () => { void openFile(tool.path); },
-              }, tool.path) : h('span', {
-                className: 'dshmc-tool-path is-static',
-                title: tool.path,
-              }, tool.path)) : null,
-              h('span', { className: 'dshmc-tool-state' }, t(statusKey))),
-            tool.command ? h('code', { className: 'dshmc-tool-cmd' }, tool.command) : null,
-            tool.diff ? h(DiffBlock, { diff: tool.diff }) : null);
-        })) : null);
+        expanded ? h(ToolList, { key: sessionId + ':' + turnKey, sessionId, turn: turnKey, bucket, openFile, t }) : null);
     }
 
     /** Non-executable tool cards + unified diff preview rendered at each turn tail. */
@@ -1150,28 +1507,20 @@ window.__ModuleLoader__.load({
       const route = providerOf(useSessions, sessionId);
       const isOrac = isOracProvider(route);
       const turnNumber = typeof turn === 'number' ? turn : turn?.turn;
-      const activity = useOracActivity(sessionId, isOrac, `${String(turnNumber ?? '')}:${String(seq ?? '')}`);
+      const activity = useOracActivity(sessionId, isOrac, `${String(turnNumber ?? '')}:${String(seq ?? '')}`, turnNumber);
       const [expanded, setExpanded] = useState(null);
+      const ref = useReplyFileLinks(turnNumber, isOrac ? openFile : undefined);
 
       if (!isOrac || !turnNumber) return null;
       const bucket = activity?.turns?.[String(turnNumber)];
       const tools = Array.isArray(bucket?.tools) ? bucket.tools : [];
-      if (!tools.length) return null;
+      if (!tools.length) return typeof openFile === 'function' ? h('span', { ref, hidden: true }) : null;
 
-      let totalAdd = 0;
-      let totalDel = 0;
-      let runningCount = 0;
-      for (const tool of tools) {
-        if (tool.status === 'running' || tool.status === 'approval') runningCount += 1;
-        if (tool.diff) {
-          totalAdd += tool.diff.added || 0;
-          totalDel += tool.diff.removed || 0;
-        }
-      }
-      const open = expanded === null ? runningCount > 0 : expanded;
+      const { totalAdd, totalDel, active } = summarizeTools(tools);
+      const open = expanded === null ? Boolean(active) : expanded;
       const mark = agentMarkFor(route, 13);
 
-      return h('div', { className: 'dshmc-tools', 'data-orac-turn': turnNumber },
+      return h('div', { ref, className: 'dshmc-tools', 'data-orac-turn': turnNumber },
         h('button', {
           type: 'button',
           className: 'dshmc-tools-toggle',
@@ -1179,33 +1528,13 @@ window.__ModuleLoader__.load({
           onClick: () => setExpanded(!open),
         },
         h('span', { className: 'dshmc-tools-icon' }, mark),
-        h('span', { className: 'dshmc-tools-summary' }, `${tools.length} ${t('toolsSummary')}`),
+        h(Elapsed, { bucket }),
+        h('span', { className: 'dshmc-tools-summary', title: t('totalEdits') }, `${tools.length} ${t('toolsSummary')}`),
         (totalAdd > 0 || totalDel > 0) ? h('span', { className: 'dshmc-diff-stats' },
           totalAdd > 0 ? h('span', { className: 'is-add' }, '+' + String(totalAdd)) : null,
           totalDel > 0 ? h('span', { className: 'is-del' }, '-' + String(totalDel)) : null) : null,
         h('span', { className: 'dshmc-tools-chev', 'aria-hidden': 'true' }, open ? '▴' : '▾')),
-        open ? h('div', { className: 'dshmc-tools-list' }, tools.map(tool => {
-          const statusKey = STATUS_KEYS[tool.status] || 'toolRunning';
-          return h('div', { key: tool.id, className: 'dshmc-tool-row' },
-            h('div', { className: 'dshmc-tool-head' },
-              h('span', { className: 'dshmc-tool-dot is-' + (tool.status || 'running') }),
-              h('span', { className: 'dshmc-tool-name' }, tool.name),
-              tool.path ? (typeof openFile === 'function' ? h('button', {
-                type: 'button',
-                className: 'dshmc-tool-path',
-                title: t('openInSidebar') + ': ' + tool.path,
-                onClick: () => { void openFile(tool.path); },
-              }, tool.path) : h('span', {
-                className: 'dshmc-tool-path is-static',
-                title: tool.path,
-              }, tool.path)) : null,
-              h('span', { className: 'dshmc-tool-state' }, t(statusKey))),
-            tool.command ? h('code', { className: 'dshmc-tool-cmd' }, tool.command) : null,
-            tool.diff ? h(DiffBlock, { diff: tool.diff }) : null,
-            tool.output ? h('details', { className: 'dshmc-tool-out' },
-              h('summary', null, t('toolOutput')),
-              h('pre', null, tool.output)) : null);
-        })) : null);
+        open ? h(ToolList, { key: sessionId + ':' + turnNumber, sessionId, turn: turnNumber, bucket, openFile, t }) : null);
     }
 
     /** Rich diff + command detail inside DSH's native approval panel (with native fallback). */
@@ -1252,10 +1581,13 @@ window.__ModuleLoader__.load({
       return { shortLabel: `${Math.round(mins)}m`, longLabel: isZh ? `${Math.round(mins)} 分钟额度` : `${Math.round(mins)}-min window` };
     }
 
-    function formatQuotaReset(resetsAt, isZh, nowMs = Date.now()) {
-      const num = Number(resetsAt);
-      if (!Number.isFinite(num) || num <= 0) return '';
-      const targetMs = num > 1e12 ? num : num * 1000;
+    function quotaResetMs(value) {
+      if (!Number.isFinite(value) || value <= 0) return null;
+      return value > 1e12 ? value : value * 1000;
+    }
+
+    function formatQuotaReset(targetMs, isZh, nowMs) {
+      if (!targetMs || targetMs <= nowMs) return '';
       const dt = new Date(targetMs);
       if (Number.isNaN(dt.getTime())) return '';
       const now = new Date(nowMs);
@@ -1265,8 +1597,7 @@ window.__ModuleLoader__.load({
         && dt.getMonth() === now.getMonth()
         && dt.getDate() === now.getDate();
       const clock = sameDay ? hhmm : `${pad(dt.getMonth() + 1)}/${pad(dt.getDate())} ${hhmm}`;
-      const diffMins = Math.round((targetMs - nowMs) / 60_000);
-      if (diffMins <= 0) return clock;
+      const diffMins = Math.ceil((targetMs - nowMs) / 60_000);
       if (diffMins < 60) return isZh ? `${clock}（${diffMins}分钟后）` : `${clock} (${diffMins}m)`;
       const hours = Math.floor(diffMins / 60);
       const mins = diffMins % 60;
@@ -1284,19 +1615,20 @@ window.__ModuleLoader__.load({
       return isZh ? `${clock}（${rel}）` : `${clock} (${rel})`;
     }
 
-    function buildCodexQuota(limits, t) {
-      if (!limits || typeof limits !== 'object') return null;
+    function buildWindowQuota(limits, t, nowMs = Date.now()) {
+      if (!limits || typeof limits !== 'object' || (limits.limitId && limits.limitId !== 'codex')) return null;
       const isZh = t('codexQuotaReset') === '重置于';
       const items = [];
       const add = (key, entry, fallbackShort, fallbackLong) => {
         if (!entry || typeof entry !== 'object') return;
-        const used = Number(entry.usedPercent);
-        if (!Number.isFinite(used)) return;
-        const remaining = Math.max(0, Math.min(100, Math.round(100 - used)));
+        const left = entry.remainingPercent ?? (Number.isFinite(entry.usedPercent) ? 100 - entry.usedPercent : null);
+        const resetAt = quotaResetMs(entry.resetsAt);
+        if (!Number.isFinite(left) || (resetAt && resetAt <= nowMs)) return;
+        const remaining = Math.max(0, Math.min(100, Math.round(left)));
         const tone = remaining <= 10 ? 'high' : remaining <= 30 ? 'warn' : '';
         const labels = formatQuotaDuration(entry.windowDurationMins, isZh, fallbackShort, fallbackLong);
-        const resetText = formatQuotaReset(entry.resetsAt, isZh);
-        items.push({ key, remaining, tone, shortLabel: labels.shortLabel, longLabel: labels.longLabel, resetText });
+        const resetText = formatQuotaReset(resetAt, isZh, nowMs);
+        items.push({ key, remaining, tone, shortLabel: labels.shortLabel, longLabel: labels.longLabel, resetText, resetAt });
       };
       add('primary', limits.primary, t('codexQuotaPrimary'), t('codexQuotaPrimaryLong'));
       add('secondary', limits.secondary, t('codexQuotaSecondary'), t('codexQuotaSecondaryLong'));
@@ -1308,102 +1640,286 @@ window.__ModuleLoader__.load({
       return { items, unlimited, balance };
     }
 
-    /** Subtle composer dock pill showing ORAC agent identity, Codex connection & quota, or mode switch. */
-    function AgentDockPill({ sessionId, useSessions, actions, t }) {
-      const route = providerOf(useSessions, sessionId);
-      const isOrac = isOracProvider(route);
-      const activity = useOracActivity(sessionId, isOrac, route);
-      const [saving, setSaving] = useState(false);
-
-      if (!isOrac) return null;
-
-      if (route === agy || route === claude || route === codexCli) {
-        const isClaude = route === claude;
-        const isCodexCli = route === codexCli;
-        const info = isClaude ? activity?.meta?.claudeCode
-          : isCodexCli ? activity?.meta?.codexCli : activity?.meta?.antigravity;
-        const mode = info?.mode || 'default';
-        const modes = Array.isArray(info?.modes) && info.modes.length ? info.modes : ['default', 'plan', 'accept-edits', 'auto'];
-        const modeLabel = isClaude ? t('claudeModeLabel') : isCodexCli ? t('codexCliModeLabel') : t('agyModeLabel');
-        const pillName = isClaude ? 'Claude Code' : isCodexCli ? 'Codex CLI' : 'Antigravity';
-        const agentKey = isClaude ? 'claude-code' : isCodexCli ? 'codex-cli' : 'antigravity';
-        const markEl = isClaude ? h(ClaudeMark, { size: 13 }) : isCodexCli ? h(CodexMark, { size: 13 }) : h(AntigravityMark, { size: 13 });
-        return h('span', { className: 'dshmc-pill', 'data-agent': agentKey },
-          markEl,
-          h('span', { className: 'dshmc-pill-name' }, pillName),
-          h('select', {
-            className: 'dshmc-pill-select',
-            'aria-label': modeLabel,
-            title: modeLabel,
-            value: mode,
-            disabled: saving || info?.busy === true,
-            onChange: async event => {
-              const nextMode = event.target.value;
-              setSaving(true);
-              try { await actions.setAntigravityMode(sessionId, nextMode); } finally { setSaving(false); }
-            },
-          }, modes.map(m => h('option', { key: m, value: m }, t(MODE_KEYS[m] || 'modeDefault')))));
+    function buildAntigravityQuota(info, selectedModel, t) {
+      const now = Date.now();
+      const groups = [];
+      for (const group of info?.quota?.groups || []) {
+        const limits = buildWindowQuota(group, t, now);
+        if (limits) groups.push({ name: group.name, items: limits.items });
       }
+      const model = selectedModel && selectedModel !== agyDefault ? selectedModel : info?.currentModel;
+      const family = typeof model === 'string' && model.toLowerCase().match(/\b(gemini|claude|gpt)\b/)?.[1];
+      // A CLI default can be unresolved before the first turn. In that case
+      // show the groups on hover without guessing which budget applies.
+      const matches = family ? groups.filter(group => group.name.toLowerCase().includes(family)) : [];
+      const current = matches.length === 1 ? matches[0] : null;
+      return { items: current?.items || [], groups, current };
+    }
 
-      if (typeof route === 'string' && route.startsWith('acp:')) {
-        const info = activity?.meta?.custom;
-        const label = info?.name || route.slice(4);
-        const modes = Array.isArray(info?.modes) ? info.modes : [];
-        return h('span', { className: 'dshmc-pill', 'data-agent': route, title: label },
-          h(AcpMark, { size: 13 }),
-          h('span', { className: 'dshmc-pill-name' }, label),
-          modes.length > 1 ? h('select', {
-            className: 'dshmc-pill-select',
-            value: info?.mode || modes[0],
-            disabled: saving || info?.busy === true,
-            onChange: async event => {
-              const nextMode = event.target.value;
-              setSaving(true);
-              try { await actions.setAntigravityMode(sessionId, nextMode); } finally { setSaving(false); }
-            },
-          }, modes.map(m => h('option', { key: m, value: m }, MODE_KEYS[m] ? t(MODE_KEYS[m]) : m))) : null);
-      }
+    function liveQuotaStream(sessionId) {
+      const source = activityStore.sources.get(sessionId);
+      return source && source.readyState !== 0 && source.readyState !== 2;
+    }
 
-      if (route === codex) {
-        const info = activity?.meta?.codex;
-        const text = info
-          ? [info.alias, info.model, info.effort, t(info.native ? 'codexNative' : 'codexTools')].filter(Boolean).join(' · ')
-          : 'VPS Codex';
-        const quota = buildCodexQuota(info?.rateLimits, t);
-        const quotaTitle = quota
-          ? [
-            ...quota.items.map(q => `${q.longLabel}: ${t('codexQuotaLeft')} ${q.remaining}%${q.resetText ? ` · ${t('codexQuotaReset')} ${q.resetText}` : ''}`),
-            quota.unlimited ? t('codexQuotaUnlimited') : null,
-            quota.balance ? `${t('codexQuotaCredits')}: ${quota.balance}` : null,
-          ].filter(Boolean).join('\n')
-          : '';
-        return h('span', { className: 'dshmc-pill', 'data-agent': 'codex' },
-          h(CodexMark, { size: 13 }),
-          h('span', { className: 'dshmc-pill-name', title: text }, text),
-          quota ? h('span', {
-            className: 'dshmc-quota',
-            'data-codex-quota': '1',
-            tabIndex: 0,
-            'aria-label': quotaTitle,
-            title: quotaTitle,
-          },
-          h('span', { className: 'dshmc-quota-sep', 'aria-hidden': 'true' }, '·'),
-          quota.items.length > 0
-            ? quota.items.map((q, idx) => h(React.Fragment, { key: q.key },
-              idx > 0 ? h('span', { className: 'dshmc-quota-sep', 'aria-hidden': 'true' }, '·') : null,
-              h('span', { className: 'dshmc-quota-chip' + (q.tone ? ' is-' + q.tone : '') }, `${q.shortLabel} ${q.remaining}%`)))
-            : h('span', { className: 'dshmc-quota-chip' }, quota.unlimited ? t('codexQuotaUnlimited') : quota.balance),
-          h('span', { className: 'dshmc-quota-tip', role: 'tooltip' },
-            h('span', { className: 'dshmc-quota-tip-head' }, t('codexQuotaTitle')),
-            ...quota.items.map(q => h('span', { key: q.key, className: 'dshmc-quota-tip-row' },
+    function connectionStatus(info) {
+      return info.connectionStatus || (info.connected === true ? 'connected' : 'disconnected');
+    }
+
+    function QuotaControl({ sessionId, route, actions, info, t, quota, refreshClock, inspectQuota, active, summary }) {
+      const [busy, setBusy] = useState(false);
+      const [failure, setFailure] = useState(null);
+      const pending = useRef(false);
+      const isAgy = route === agy;
+      const readAt = (isAgy ? info?.quota?.readAt : info?.rateLimitsReadAt) ?? 0;
+      const refresh = async (automatic = false) => {
+        if (pending.current) return;
+        pending.current = true;
+        setBusy(true);
+        try {
+          const result = await actions.refreshQuota(sessionId, route, automatic);
+          setFailure(result.refreshed ? null : { readAt });
+        } catch (cause) {
+          // Earlier hosts have either no refresh endpoint or a Codex-only one.
+          const restart = isAgy && (cause.status === 404 || cause.status === 405
+            || (cause.status === 400 && cause.message === '无法刷新 Codex 额度。'));
+          setFailure({ readAt, restart });
+        } finally { pending.current = false; setBusy(false); }
+      };
+      // The host shares a short-lived agy usage cache across bound sessions.
+      // Only an open dock initiates automatic reads, never a history card.
+      const enabled = isAgy && !!info;
+      useEffect(() => {
+        if (enabled && (!active || !info.quota)) void refresh(true);
+      }, [enabled, active]);
+      if (!info) return null;
+      const status = connectionStatus(info);
+      const state = isAgy ? '' : t('quota_' + status);
+      const updated = readAt && !info.quota?.error ? (isAgy || status === 'connected' ? t('quotaUpdated') : t('quotaCached'))
+        + ' ' + new Date(readAt).toLocaleString() : '';
+      const failed = failure?.readAt === readAt;
+      const restart = failed && failure.restart;
+      const inspect = () => {
+        refreshClock();
+        if (!restart && (!readAt || Date.now() - readAt >= 60_000)) void refresh(true);
+      };
+      const title = t(isAgy ? 'agyQuota' : 'codexQuotaTitle');
+      let hint = 'quotaRefresh';
+      if (restart) hint = 'hostRestart';
+      else if (info.quota?.error === 'login') hint = 'agyLogin';
+      else if (info.quota?.error === 'missing') hint = 'agyMissing';
+      else if (info.quota?.error === 'timeout') hint = 'agyQuotaTimeout';
+      else if (info.quota?.error === 'unsupported') hint = 'agyQuotaUnsupported';
+      else if (info.quota?.error || failed) hint = isAgy ? 'agyQuotaFailed' : 'quotaUnavailable';
+      quota ??= { items: [] };
+      const groups = quota.groups || [quota];
+      const quotaTitle = [
+          ...groups.flatMap(group => [group.name, group === quota.current && t('agyQuotaCurrent'), ...group.items.map(q =>
+            `${q.longLabel}: ${t('codexQuotaLeft')} ${q.remaining}%${q.resetText ? ` · ${t('codexQuotaReset')} ${q.resetText}` : ''}`)]),
+          quota.unlimited ? t('codexQuotaUnlimited') : null,
+          quota.balance ? `${t('codexQuotaCredits')}: ${quota.balance}` : null,
+        ].filter(Boolean).join('\n');
+      return h('button', {
+          type: 'button', className: 'dshmc-quota', 'aria-busy': busy, disabled: busy && !isAgy, onClick: () => refresh(),
+          [isAgy ? 'data-agy-quota' : 'data-codex-quota']: '1',
+          'aria-label': [title, summary, quotaTitle, state, updated, t(hint)].filter(Boolean).join(' · '),
+          onMouseEnter: isAgy ? inspect : refreshClock,
+          onFocus: isAgy ? inspect : inspectQuota,
+        },
+        route === codexCli && h('span', { className: 'dshmc-connection is-' + status, 'aria-hidden': 'true' }),
+        quota.items.length > 0
+          ? quota.items.map((q, idx) => h(React.Fragment, { key: q.key },
+            idx > 0 ? h('span', { className: 'dshmc-quota-sep', 'aria-hidden': 'true' }, '·') : null,
+            h('span', { className: 'dshmc-quota-chip' + (q.tone ? ' is-' + q.tone : '') },
+              route === codex ? [h('span', { key: 'window', className: 'dshmc-quota-window' }, q.shortLabel), ` ${q.remaining}%`]
+                : `${q.shortLabel} ${q.remaining}%`)))
+          : h('span', { className: 'dshmc-quota-chip' }, restart ? t('agyQuotaRestart')
+            : isAgy ? t('agyQuotaShort') + (busy ? '…' : ' ↻')
+            : quota.unlimited ? t('codexQuotaUnlimited') : quota.balance || '↻'),
+        h('span', { className: 'dshmc-quota-tip', role: 'tooltip' },
+          h('span', { className: 'dshmc-quota-tip-head' }, title, state && ' · ' + state),
+          summary && h('span', { className: 'dshmc-vps-summary' }, summary),
+          quota.items.some(q => q.remaining <= 10) && h('span', { className: 'dshmc-quota-chip is-high' }, t('quotaLow')),
+          updated && h('span', { className: 'dshmc-quota-tip-reset' }, updated),
+          h('span', { className: 'dshmc-quota-tip-reset', 'aria-live': 'polite' }, busy ? '…' : t(hint)),
+          ...groups.flatMap((group, idx) => [
+            group.name && h('span', { key: 'group' + idx, className: 'dshmc-quota-group' },
+              group.name, group === quota.current && h('span', null, t('agyQuotaCurrent'))),
+            ...group.items.map(q => h('span', { key: idx + q.key, className: 'dshmc-quota-tip-row' },
               h('span', { className: 'dshmc-quota-tip-top' },
                 h('span', { className: 'dshmc-quota-tip-label' }, q.longLabel),
                 h('span', { className: 'dshmc-quota-tip-val' + (q.tone ? ' is-' + q.tone : '') }, `${t('codexQuotaLeft')} ${q.remaining}%`)),
               h('span', { className: 'dshmc-quota-tip-bar' },
                 h('span', { className: 'dshmc-quota-tip-fill' + (q.tone ? ' is-' + q.tone : ''), style: { width: q.remaining + '%' } })),
               q.resetText ? h('span', { className: 'dshmc-quota-tip-reset' }, `${t('codexQuotaReset')}: ${q.resetText}`) : null)),
-            quota.unlimited ? h('span', { className: 'dshmc-quota-tip-reset' }, t('codexQuotaUnlimited')) : null,
-            quota.balance ? h('span', { className: 'dshmc-quota-tip-reset' }, `${t('codexQuotaCredits')}: ${quota.balance}`) : null)) : null);
+          ]),
+          quota.unlimited ? h('span', { className: 'dshmc-quota-tip-reset' }, t('codexQuotaUnlimited')) : null,
+          quota.balance ? h('span', { className: 'dshmc-quota-tip-reset' }, `${t('codexQuotaCredits')}: ${quota.balance}`) : null));
+    }
+
+    /** Keep the platform select for keyboard navigation and native menus. */
+    function ModeSelect({ sessionId, actions, info, label, t }) {
+      const [pending, setPending] = useState('');
+      const [failed, setFailed] = useState(false);
+      useEffect(() => {
+        if (!failed) return;
+        const timer = setTimeout(() => setFailed(false), 4000);
+        return () => clearTimeout(timer);
+      }, [failed]);
+
+      const offered = Array.isArray(info?.modes) && info.modes.length ? info.modes : Object.keys(MODE_KEYS);
+      const mode = pending || info?.mode || offered[0];
+      const modes = offered.includes(mode) ? offered : [mode, ...offered];
+      const locked = !info || info.busy === true || !!pending || modes.length < 2;
+      const hint = !info ? t('modeLoading') : info.busy ? t('modeBusy') : t('modeHint');
+      return h('span', { className: 'dshmc-mode', title: label + ' · ' + hint },
+        h('select', {
+          className: 'dshmc-pill-select', 'aria-label': label, 'aria-busy': !!pending,
+          value: info ? mode : '', disabled: locked,
+          onChange: async event => {
+            const next = event.target.value;
+            setFailed(false);
+            setPending(next);
+            try { await actions.setSessionMode(sessionId, next); }
+            catch { setFailed(true); }
+            finally { setPending(''); }
+          },
+        }, info ? modes.map(value => h('option', { key: value, value, disabled: !offered.includes(value) },
+          Object.hasOwn(MODE_KEYS, value) ? t(MODE_KEYS[value]) : value)) : h('option', { value: '' }, '…')),
+        h('svg', { className: 'dshmc-mode-caret', width: 12, height: 12, viewBox: '0 0 12 12',
+          fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round',
+          strokeLinejoin: 'round', 'aria-hidden': 'true' }, h('path', { d: 'm2.5 4.5 3.5 3.5 3.5-3.5' })),
+        failed && h('span', { className: 'dshmc-mode-error', role: 'alert' }, t('modeFailed')));
+    }
+
+    function VpsLocation({ sessionId, useSessions, useProjection, info, t }) {
+      const live = useProjection?.('workingDirectory');
+      const saved = useSessions?.(state => {
+        const session = state.byId?.[sessionId];
+        return state.projectionsBySession?.[sessionId]?.values?.workingDirectory
+          ?? session?.projectionValues?.workingDirectory ?? session?.cwd;
+      });
+      const path = typeof live === 'string' && live ? live : typeof saved === 'string' ? saved : '';
+      const host = info?.alias || 'VPS Codex';
+      const status = info && connectionStatus(info);
+      return h(React.Fragment, null,
+        h('span', { className: 'dshmc-vps-host', title: [host, status && t('quota_' + status), path].filter(Boolean).join(' · ') },
+          h('span', { className: 'dshmc-pill-name' }, host),
+          status && h('span', { className: 'dshmc-connection is-' + status, 'aria-hidden': 'true' })),
+        path && h('span', { className: 'dshmc-vps-directory', title: path },
+          h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor',
+            strokeWidth: 1.25, strokeLinejoin: 'round', role: 'img', 'aria-label': t('workingDirectory') },
+            h('path', { d: 'M1.5 4a1 1 0 0 1 1-1h3.3l1.6 1.6h6.1a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1zM1.5 6.5h13' })),
+          h('span', { className: 'dshmc-vps-path' }, h('bdi', { dir: 'ltr' }, path))));
+    }
+
+    function VpsContext({ useProjection, usage, t }) {
+      // Preserve DSH's clickable meter when it can render a context breakdown.
+      const pressure = useProjection?.('contextPressure');
+      if (pressure?.contextWindow != null && (pressure.projectedTokens ?? pressure.pressureTokens) != null) return null;
+      const { usedTokens, contextWindow } = usage ?? {};
+      if (!Number.isSafeInteger(usedTokens) || usedTokens < 0
+        || !Number.isSafeInteger(contextWindow) || contextWindow <= 0) return null;
+      const percent = Math.min(100, Math.round(100 * usedTokens / contextWindow));
+      const label = t('codexContext');
+      const detail = percent + '% · ' + usedTokens.toLocaleString() + ' / ' + contextWindow.toLocaleString() + ' tokens';
+      return h('span', {
+        className: 'dshmc-vps-context', role: 'meter', title: label + ' ' + detail,
+        'aria-label': label, 'aria-valuetext': detail, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': percent,
+      },
+      h('svg', { width: 14, height: 14, viewBox: '0 0 14 14', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 2, 'aria-hidden': 'true' },
+        h('circle', { cx: 7, cy: 7, r: 5.5, opacity: 0.22 }),
+        h('circle', { cx: 7, cy: 7, r: 5.5, pathLength: 100, strokeDasharray: percent + ' 100', transform: 'rotate(-90 7 7)' })),
+      percent + '%');
+    }
+
+    /** Subtle composer dock pill showing ORAC agent identity, Codex connection & quota, or mode switch. */
+    function AgentDockPill({ sessionId, useSessions, useProjection, actions, t }) {
+      const selected = useSessionSelection(useSessions, sessionId);
+      const route = selected?.provider || started.get(sessionId);
+      const isOrac = isOracProvider(route);
+      const activity = useOracActivity(sessionId, isOrac, route);
+      const [tick, setTick] = useState(0);
+      const [reset, setReset] = useState(null);
+      const refreshClock = () => setTick(value => value + 1);
+      const inspectQuota = () => {
+        refreshClock();
+        if (!liveQuotaStream(sessionId)) void activityStore.load(sessionId);
+      };
+      const quotaKey = route === codex ? 'codex' : route === codexCli ? 'codexCli' : route === agy ? 'antigravity' : null;
+      const info = activity?.meta?.[quotaKey];
+      const quota = route === agy ? buildAntigravityQuota(info, selected?.model, t) : buildWindowQuota(info?.rateLimits, t);
+      const execution = route === codex && info ? t(info.native ? 'codexNative' : 'codexTools') : '';
+      const summary = execution && [info.alias, info.model, info.effort, execution].filter(Boolean).join(' · ');
+      const quotaControl = h(QuotaControl, { key: sessionId + route, sessionId, route, actions, info, t, quota,
+        refreshClock, inspectQuota, active: !!activity?.active, summary });
+      const windows = quota?.groups?.flatMap(group => group.items) || quota?.items;
+      const nextReset = windows?.reduce((soonest, item) => Math.min(soonest, item.resetAt ?? Infinity), Infinity);
+      useEffect(() => {
+        if (!Number.isFinite(nextReset)) return;
+        const delay = Math.max(0, Math.min(60_000, nextReset - Date.now()));
+        const timer = setTimeout(() => {
+          refreshClock();
+          if (route === agy) {
+            if (Date.now() >= nextReset) void actions.refreshQuota(sessionId, route, true).catch(() => {});
+            return;
+          }
+          if (Date.now() >= nextReset && route === codexCli && info?.connectionStatus === 'connected') {
+            void actions.refreshQuota(sessionId, route).catch(() => {});
+          }
+          if (Date.now() >= nextReset && !liveQuotaStream(sessionId)) {
+            const due = quota.items.filter(q => q.resetAt && q.resetAt <= Date.now()).map(q => q.key);
+            setReset({ sessionId, due });
+          }
+        }, delay);
+        return () => clearTimeout(timer);
+      }, [sessionId, route, nextReset, tick]);
+
+      // The host drops expired windows before its remote read completes.
+      // Keep this retry independent of nextReset, which changes on that drop.
+      useEffect(() => {
+        if (!quotaKey || route === agy || !reset || reset.sessionId !== sessionId) return;
+        let cancelled = false;
+        let timer;
+        const delays = [600, 1500, 4000, 7000, 9000];
+        const check = async () => {
+          if (cancelled || liveQuotaStream(sessionId)) return;
+          const snap = await activityStore.load(sessionId);
+          if (cancelled || liveQuotaStream(sessionId)) return;
+          const limits = buildWindowQuota(snap?.meta?.[quotaKey]?.rateLimits, t);
+          if (reset.due.every(key => limits?.items.some(item => item.key === key))) return;
+          if (delays.length) timer = setTimeout(check, delays.shift());
+        };
+        void check();
+        return () => { cancelled = true; clearTimeout(timer); };
+      }, [sessionId, route, reset]);
+
+      if (!isOrac) return null;
+
+      const custom = typeof route === 'string' && route.startsWith('acp:');
+      if (route === agy || route === claude || route === codexCli || custom) {
+        const [agentKey, metaKey, name, label] = route === agy
+          ? ['antigravity', 'antigravity', 'Antigravity', t('agyModeLabel')]
+          : route === claude ? ['claude-code', 'claudeCode', 'Claude Code', t('claudeModeLabel')]
+          : route === codexCli ? ['codex-cli', 'codexCli', 'Codex CLI', t('codexCliModeLabel')]
+          : [route, 'custom', activity?.meta?.custom?.name || route.slice(4)];
+        const agent = activity?.meta?.[metaKey];
+        return h('span', { className: 'dshmc-pill', 'data-agent': agentKey, 'data-inline-dock': '' },
+          agentMarkFor(route, 14),
+          h('span', { className: 'dshmc-pill-name', title: name }, name),
+          (!custom || agent?.modes?.length > 1) && h(ModeSelect, {
+            key: sessionId + ':' + route, sessionId, actions, info: agent, t,
+            label: label || name + ' ' + t('customMode'),
+          }),
+          route === codexCli || route === agy ? quotaControl : null);
+      }
+
+      if (route === codex) {
+        return h('span', { className: 'dshmc-pill', 'data-agent': 'codex', 'data-inline-dock': '', onMouseEnter: inspectQuota },
+          h(CodexMark, { size: 14 }),
+          h(VpsLocation, { sessionId, useSessions, useProjection, info, t }),
+          quotaControl,
+          h(VpsContext, { useProjection, usage: info?.contextUsage, t }));
       }
 
       return h('span', { className: 'dshmc-pill', 'data-agent': 'minimax' },
@@ -1437,6 +1953,18 @@ window.__ModuleLoader__.load({
         h('span', { className: 'dshmc-status-label' }, label),
         h('span', { className: 'dshmc-status-value' }, value));
 
+      const [report, setReport] = useState(null);
+      const [probing, setProbing] = useState(false);
+      const diagnose = async () => {
+        setProbing(true);
+        try {
+          const body = await fetch(endpoint + 'diagnostics', { cache: 'no-store' }).then(r => r.json());
+          if (!body.ok) throw new Error(t('statusFailed'));
+          setReport(body);
+        } catch { setError(t('statusFailed')); }
+        finally { setProbing(false); }
+      };
+      const kb = bytes => (bytes / 1024).toFixed(1) + ' KiB';
       const sync = data && data.lastSync;
       const when = sync ? new Date(sync.at).toLocaleString() : t('statusNever');
       const miniInfo = data && data.agents && data.agents.minimax;
@@ -1481,7 +2009,18 @@ window.__ModuleLoader__.load({
           row(t('statusLastSync'), sync
             ? `${when} · +${String(sync.imported)} / ~${String(sync.updated)} / ${String(sync.failed)} failed`
             : when),
-          data.error ? row(t('statusError'), String(data.error)) : null) : null);
+          data.error ? row(t('statusError'), String(data.error)) : null) : null,
+        h('button', { type: 'button', className: 'dshmc-secondary', disabled: probing, onClick: diagnose }, probing ? '…' : t('diagnose')),
+        report && h('div', { className: 'dshmc-status-grid' },
+          row('Node.js', report.node),
+          ...Object.entries(report.versions).map(([name, version]) => h(React.Fragment, { key: name }, row(name, version || '—'))),
+          row(t('cachedSessions'), String(report.sessions)),
+          row(t('cacheSize'), kb(report.activityBytes) + ' / ' + kb(report.catalogBytes)),
+          report.lastFailure && row(t('lastFailedTurn'), [report.lastFailure.agent, report.lastFailure.code, new Date(report.lastFailure.at).toLocaleString()].filter(Boolean).join(' · ')),
+          report.bridge && row('VPS Codex', [
+            report.bridge.version, report.bridge.compatible ? '✓' : t('needsBridgeUpdate'),
+            t('quota_connected') + ' ' + (report.bridge.online || 0), kb(report.bridge.catalogBytes || 0), report.bridge.error,
+          ].filter(Boolean).join(' · '))));
     }
 
     const MODEL_KEY = 'dsh-orac:model';
@@ -1578,6 +2117,9 @@ window.__ModuleLoader__.load({
 .dshmc-link{align-self:flex-start;padding:0;border:0;background:transparent;color:var(--dsw-alias-accent,#4c8dff);font:inherit;font-size:11.5px;cursor:pointer}
 .dshmc-link:hover{text-decoration:underline}
 .dshmc-history{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.1));background:var(--dsw-alias-bg-layer-2,#242426)}
+.dshmc-history{max-height:260px;overflow:auto}
+.dshmc-history>*{flex:none}
+.dshmc-history-title small{display:block;text-overflow:ellipsis;overflow:hidden;opacity:.7}
 .dshmc-history-note{font-size:12px;color:var(--dsw-alias-label-secondary,#a8a8a8)}
 .dshmc-history-err{font-size:12px;color:var(--dsw-alias-state-error-primary,#ff6b6b)}
 .dshmc-history-row{display:flex;align-items:center;gap:8px;min-width:0}
@@ -1602,7 +2144,21 @@ window.__ModuleLoader__.load({
 .dshmc-tools-toggle:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.05))}
 .dshmc-tools-icon{display:inline-flex;align-items:center;justify-content:center;color:#ffffff;background:transparent}
 .dshmc-tools-summary{font-weight:500;color:var(--dsw-alias-label-primary,#e6e6e6)}
-.dshmc-tools-chev{margin-left:auto;color:var(--dsw-alias-label-tertiary,#8a8a8a)}
+.dshmc-tools-chev{flex-shrink:0;color:var(--dsw-alias-label-tertiary,#8a8a8a)}
+.dshmc-tools-toggle .dshmc-tools-summary{margin-left:auto;white-space:nowrap}
+.dshmc-elapsed{font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,#aaa);font-size:11px;flex:none}
+.dshmc-live-bar .dshmc-elapsed{margin-left:auto}
+@container (min-width:331px){.dshmc-live-bar .dshmc-elapsed+.dshmc-live-count{margin-left:0}}
+.dshmc-tools-filter{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:0 10px 7px;font-size:11px;flex:none}
+.dshmc-action,.dshmc-tool-group summary{font:inherit;color:inherit;background:none;border:none;border-radius:5px;cursor:pointer;padding:3px 6px}
+.dshmc-action[aria-pressed=true],.dshmc-action:hover,.dshmc-tool-group summary:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
+.dshmc-tool-group{font-size:12px;overflow-wrap:anywhere}
+.dshmc-tools-list>*{flex:none;min-width:0}
+.dshmc-tools-list>.dshmc-tool-head .dshmc-diff-stats{margin-left:auto}
+.dshmc-tool-head .dshmc-tool-name{overflow:hidden;text-overflow:ellipsis;min-width:0;white-space:nowrap;flex-shrink:1}
+.dshmc-live,.dshmc-tools{container-type:inline-size}
+@container (max-width:430px){.dshmc-live-path,.dshmc-live-bar .dshmc-tools-icon{display:none}.dshmc-live-bar.dshmc-live-bar{gap:5px;padding-inline:7px}}
+@container (max-width:330px){.dshmc-live-bar .dshmc-elapsed,.dshmc-tools-toggle .dshmc-elapsed{display:none}}
 .dshmc-tools-list{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px;max-height:min(420px,55vh);overflow-y:auto;overscroll-behavior:contain}
 .dshmc-tool-row{flex-shrink:0;display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.08));background:var(--dsw-alias-bg-layer-1,rgba(0,0,0,.18))}
 .dshmc-tool-head{display:flex;align-items:center;gap:7px;min-width:0;font-size:12px}
@@ -1635,9 +2191,49 @@ window.__ModuleLoader__.load({
 .dshmc-approval{display:flex;flex-direction:column;gap:6px;margin-top:4px}
 .dshmc-approval-meta{font-size:11.5px;color:var(--dsw-alias-label-tertiary,#8a8a8a);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
 .dshmc-approval-cmd{margin:0;padding:6px 8px;border-radius:7px;background:rgba(0,0,0,.24);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all}
-.dshmc-pill{position:relative;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.05));color:var(--dsw-alias-label-secondary,#d0d0d0);font-size:11.5px;max-width:min(560px,100%);overflow:visible}
+/* Limit the native stats and cost-meter override to this external agent's dock. */
+[data-composer-dock]:has(.dshmc-pill[data-agent]) :is([data-composer-stat="activity"],[data-composer-stat="usage"],.cm-dp:not(.cm-dp-header),.cm-dp-status){display:none!important}
+.dshmc-pill{box-sizing:border-box;position:relative;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,.12));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,.05));color:var(--dsw-alias-label-secondary,#d0d0d0);font-size:11.5px;max-width:min(560px,100%);overflow:visible}
 .dshmc-pill-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dshmc-pill-select{height:20px;padding:0 4px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary,#f2f2f2);font:inherit;font-size:11.5px;cursor:pointer}
+/* Align inline session details with the native context meter. */
+[data-composer-dock]:has(> .dshmc-pill[data-inline-dock]){column-gap:4px}
+.dshmc-pill[data-inline-dock]{min-width:0;height:auto;gap:5px;padding:0;border:0;border-radius:0;background:transparent;color:var(--dsw-alias-label-secondary,#b9b9c0);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:calc(20px + var(--dsh-content-font-delta-secondary,0px))}
+.dshmc-pill[data-inline-dock]>svg{flex:none}
+.dshmc-pill[data-inline-dock]>svg[stroke],.dshmc-pill[data-inline-dock]>svg g[stroke]{stroke:currentColor}
+.dshmc-pill[data-inline-dock]>svg[fill="#ffffff"],.dshmc-pill[data-inline-dock]>svg circle[fill="#ffffff"]{fill:currentColor}
+.dshmc-pill[data-inline-dock] .dshmc-pill-name{flex:0 1 auto}
+/* VPS Codex adapts to the conversation pane, including when both sidebars are open. */
+[data-composer-dock]:has(> .dshmc-pill[data-agent=codex]){container:dshmc-vps / inline-size;position:relative;width:100%}
+.dshmc-vps-host,.dshmc-vps-directory,.dshmc-vps-context{display:inline-flex;align-items:center;gap:5px;min-width:0;white-space:nowrap}
+.dshmc-vps-host{flex:none;max-width:min(14em,25cqi);font-weight:500}
+.dshmc-vps-host .dshmc-connection,.dshmc-vps-directory svg{flex:none}
+.dshmc-vps-directory::before,.dshmc-pill[data-agent=codex] .dshmc-quota::before{content:"";flex:none;height:1em;width:1px;margin-inline:5px;background:var(--dsw-alias-separator-primary,#8886)}
+.dshmc-vps-directory{max-width:22em}
+/* Clip the prefix, keeping the final directory and path separators in order. */
+.dshmc-vps-path{direction:rtl;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.dshmc-vps-context{flex:none;margin-inline-start:4px;font-variant-numeric:tabular-nums}
+.dshmc-vps-summary{font-size:11.5px;color:var(--dsw-alias-label-secondary,#b9b9c0);text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere}
+.dshmc-quota-window{color:var(--dsw-alias-label-secondary,#b9b9c0)}
+@container dshmc-vps (max-width:365px){.dshmc-vps-directory{display:none}}
+@container dshmc-vps (max-width:290px){
+  .dshmc-vps-host .dshmc-pill-name{display:none}
+  .dshmc-pill[data-agent=codex] .dshmc-quota::before,.dshmc-vps-context{margin-inline:0}
+}
+.dshmc-mode{display:inline-flex;position:relative;align-items:center;flex:0 0 auto;max-width:min(160px,60%);min-width:0;margin-inline-start:7px}
+.dshmc-mode::before{content:"";position:absolute;inset-inline-start:-5px;height:1em;width:1px;background:var(--dsw-alias-separator-primary,currentColor);opacity:.65}
+.dshmc-pill-select{appearance:none;field-sizing:content;box-sizing:border-box;min-width:0;max-width:100%;margin:0;padding:1px 22px 1px 7px;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:inherit;font:inherit;line-height:inherit;cursor:pointer;white-space:nowrap;text-overflow:ellipsis}
+.dshmc-pill-select:enabled:is(:hover,:focus-visible){background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,136,.16));color:var(--dsw-alias-label-primary,inherit)}
+.dshmc-pill-select:focus-visible{outline:2px solid var(--dsw-alias-accent,#729df2);outline-offset:1px}
+.dshmc-mode-caret{position:absolute;inset-inline-end:6px;pointer-events:none;opacity:.75}
+.dshmc-pill-select:disabled{cursor:default;opacity:.72}
+.dshmc-pill-select:disabled+.dshmc-mode-caret{opacity:.38}
+.dshmc-pill-select[aria-busy=true]{cursor:progress}
+.dshmc-mode-error{position:absolute;z-index:200;bottom:calc(100% + 6px);inset-inline-end:0;width:max-content;max-width:200px;padding:5px 9px;border-radius:8px;background:var(--dsw-specific-menu,#29292d);color:var(--dsw-alias-label-primary,#fafafa);box-shadow:var(--dsw-elevation-panel,0 4px 16px #0003);white-space:normal}
+.dshmc-connection{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-label-tertiary,#969696)}
+.dshmc-connection.is-connected{background:#36b891}
+.dshmc-connection.is-connecting,.dshmc-connection.is-reconnecting{background:#e8a334}
+.dshmc-quota:focus-visible{outline:1px solid currentColor}
+.dshmc-quota.dshmc-quota{border:none;background:none;padding:0;color:inherit;font:inherit;cursor:pointer}
 .dshmc-quota{position:relative;display:inline-flex;align-items:center;gap:5px;flex-shrink:0;cursor:default;outline:none}
 .dshmc-quota-sep{color:var(--dsw-alias-label-tertiary,#7a7a7a)}
 .dshmc-quota-chip{font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-primary,#e6e6e6);white-space:nowrap}
@@ -1647,6 +2243,25 @@ window.__ModuleLoader__.load({
 .dshmc-quota:hover .dshmc-quota-tip,.dshmc-quota:focus-within .dshmc-quota-tip{opacity:1;visibility:visible;transform:translateY(0)}
 .dshmc-quota-tip-head{font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary,#f2f2f2)}
 .dshmc-quota-tip-row{display:flex;flex-direction:column;gap:4px}
+.dshmc-quota[aria-busy=true]{cursor:progress}
+.dshmc-quota[data-agy-quota]{padding-inline-start:3px}
+.dshmc-quota[data-agy-quota] .dshmc-quota-tip,.dshmc-pill[data-agent=codex] .dshmc-quota-tip{box-sizing:border-box;min-width:0;text-align:start;line-height:1.4;gap:5px}
+.dshmc-quota[data-agy-quota] .dshmc-quota-tip{width:min(244px,calc(100vw - 88px))}
+.dshmc-pill[data-agent=codex] .dshmc-quota-tip{width:min(268px,calc(100cqi - 12px));gap:7px}
+.dshmc-pill[data-agent=codex] .dshmc-quota-tip>.dshmc-quota-tip-reset{order:1}
+.dshmc-pill[data-agent=codex] .dshmc-quota{padding:1px 5px 1px 0;border-radius:5px}
+.dshmc-pill[data-agent=codex] .dshmc-quota:is(:hover,:focus-visible){background:var(--dsw-alias-interactive-bg-hover,#8882)}
+@container dshmc-vps (max-width:510px){
+  .dshmc-pill[data-agent=codex],.dshmc-pill[data-agent=codex] .dshmc-quota{position:static}
+  .dshmc-pill[data-agent=codex] .dshmc-quota-tip{inset-inline:0;margin-inline:auto}
+}
+.dshmc-quota-group{display:flex;align-items:center;justify-content:space-between;gap:6px;border-top:1px solid var(--dsw-alias-separator-primary,#8884);padding-top:6px;font-weight:600;overflow-wrap:anywhere}
+.dshmc-quota-group>span{color:var(--dsw-alias-accent,#729df2);font-weight:500;font-size:11px;white-space:nowrap}
+.dshmc-quota[data-agy-quota] .dshmc-quota-tip-bar,.dshmc-pill[data-agent=codex] .dshmc-quota-tip-bar{background:color-mix(in srgb,currentColor 13%,transparent)}
+@media(max-width:380px){
+  .dshmc-pill[data-agent=antigravity]:has([data-agy-quota]) .dshmc-pill-name{display:none}
+  .dshmc-quota[data-agy-quota] .dshmc-quota-tip{right:-40px}
+}
 .dshmc-quota-tip-top{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px}
 .dshmc-quota-tip-label{color:var(--dsw-alias-label-secondary,#b8b8b8)}
 .dshmc-quota-tip-val{font-variant-numeric:tabular-nums;font-weight:600;color:#36b891}
@@ -1661,7 +2276,7 @@ window.__ModuleLoader__.load({
 .dshmc-live-bar:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.05))}
 .dshmc-live-title{min-width:0;flex:0 1 auto;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dshmc-live-path{min-width:0;flex:0 1 auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--dsw-alias-label-secondary,#a8a8a8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:35%}
-.dshmc-live-count{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8a8a);flex-shrink:0}
+.dshmc-live-count{margin-left:auto;font-size:11px;color:var(--dsw-alias-label-tertiary,#8a8a8a);flex-shrink:0;white-space:nowrap}
 @keyframes dshmcPulse{0%,100%{opacity:1}50%{opacity:.35}}
 .dshmc-pulse{animation:dshmcPulse 1.2s ease-in-out infinite}
 `;
@@ -1854,10 +2469,30 @@ window.__ModuleLoader__.load({
         const refresh = (sessionId) => {
           const attempts = asked.get(sessionId) ?? 0;
           if (!sessionId || attempts >= 2) return;
+          asked.delete(sessionId);
           asked.set(sessionId, attempts + 1);
+          if (asked.size > MAX_TRACKED_SESSIONS) asked.delete(asked.keys().next().value);
           void ctx.sessions.refreshProjections(sessionId).catch(() => {});
         };
         const actions = createActions(ctx);
+        let headStyleInstalled = false;
+        ctx.effect(() => {
+          if (typeof document === 'undefined' || !document.head) return () => {};
+          const styleId = 'dsh-orac-styles';
+          let el = document.getElementById(styleId);
+          const created = !el;
+          if (!el) {
+            el = document.createElement('style');
+            el.id = styleId;
+            document.head.appendChild(el);
+          }
+          el.textContent = styles;
+          headStyleInstalled = true;
+          return () => {
+            headStyleInstalled = false;
+            if (created) el.remove();
+          };
+        });
 
         // Adapt the composer model dropdown & `/model` popup to each session's agent.
         const installModelFilter = (scope, resolver) => {
@@ -1905,14 +2540,12 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
           name: 'sidebar.session.action', id: 'minimax-new-session', locale: ns,
-        }, props => h(React.Fragment, null,
-          h('style', null, styles),
-          h(NewSessionRow, { wide: props.wide !== false, t }))));
+        }, props => h(NewSessionRow, { wide: props.wide !== false, t })));
 
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
           name: 'sidebar.footer.action', id: 'minimax-new', order: 20, locale: ns,
         }, props => h(React.Fragment, null,
-          h('style', null, styles),
+          headStyleInstalled ? null : h('style', null, styles),
           h(FooterAction, { wide: props.wide !== false, t }))));
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
@@ -1921,7 +2554,7 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
           name: 'plugins.bundle.config', key: 'dsh-orac', locale: ns,
-        }, props => (props.view === 'page' ? h(React.Fragment, null, h('style', null, styles), h(StatusCard, { t })) : null)));
+        }, props => (props.view === 'page' ? h(StatusCard, { t }) : null)));
 
         ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
           name: 'sidebar.session.row.leading', id: 'minimax-mark', locale: ns,
@@ -1945,7 +2578,7 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
           name: 'conversation.composer.dock', id: 'dsh-orac-agent', order: 20, locale: ns,
         }, props => h(AgentDockPill, {
-          sessionId: props.sessionId, useSessions: props.useSessions, actions, t,
+          sessionId: props.sessionId, useSessions: props.useSessions, useProjection: props.useProjection, actions, t,
         })));
 
         ctx.slots.inject('conversation.approval.detail', () => ctx.slots.register({

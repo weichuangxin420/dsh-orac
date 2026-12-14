@@ -115,7 +115,7 @@ test('findCodexCli resolves executable files and ignores non-executable or missi
     const bin = path.join(tmp.root, 'codex');
     await writeFile(bin, '#!/bin/sh\nexit 0\n');
     await chmod(bin, 0o644);
-    assert.equal(findCodexCli(bin), undefined);
+    if (process.platform !== 'win32') assert.equal(findCodexCli(bin), undefined);
     await chmod(bin, 0o755);
     assert.equal(findCodexCli(bin), bin);
     assert.equal(findCodexCli(tmp.root), undefined);
@@ -224,6 +224,18 @@ test('streams reasoning, tools, diffs, text, usage, handles approvals + requestU
           });
           assert.deepEqual(fileDecision, { decision: 'decline' });
 
+          const changes = [
+            { path: 'a.txt', diff: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n-a\n+b\n+c' },
+            { path: 'b.txt', kind: { type: 'add' }, diff: 'first\nsecond\n' },
+            { path: 'c.txt', kind: { type: 'delete' }, diff: 'old\n' },
+            { path: 'd.txt', diff: '@@ -0,0 +1,2 @@\n+' + 'x'.repeat(20_000) + '\n+last line' },
+          ];
+          const edit = { id: 'fc-2', type: 'fileChange', changes };
+          const ids = { threadId: params.threadId, turnId: 't-1' };
+          client.triggerNotification('item/started', { ...ids, item: edit });
+          client.triggerNotification('item/fileChange/patchUpdated', { ...ids, itemId: edit.id, changes });
+          client.triggerNotification('item/completed', { ...ids, item: { ...edit, status: 'completed' } });
+
           const userInput = await client.triggerRequest('item/tool/requestUserInput', {
             itemId: 'q-call',
             questions: [{ id: 'env', header: 'Env', question: 'Target env?', options: [{ label: 'dev' }] }],
@@ -282,6 +294,16 @@ test('streams reasoning, tools, diffs, text, usage, handles approvals + requestU
     assert.equal(approvals[0].command, 'npm test');
     assert.equal(approvals[1].path, 'src/app.js');
     assert.match(approvals[1].change.text, /\+b/);
+    assert.equal(approvals[1].change.added, 1);
+    assert.equal(approvals[1].change.removed, 1);
+    const edits = events.filter(e => e.type === 'tool' && e.id === 'fc-2');
+    assert.equal(edits.length, 3);
+    for (const { diff } of edits) {
+      assert.equal(diff.added, 6);
+      assert.equal(diff.removed, 2);
+      assert.equal(diff.truncated, true);
+      assert.ok(diff.text.length <= 20_000);
+    }
     assert.equal(asked.length, 1);
 
     assert.ok(events.some(e => e.type === 'tool' && e.status === 'completed' && e.output === 'PASS'));
@@ -369,7 +391,8 @@ rl.on('line', line => {
 
     const notifications = [];
     const client = new CodexAppServerClient({
-      command: fakeScript,
+      command: process.execPath,
+      commandArgs: [fakeScript],
       cwd: tmp.workspace,
       onNotification: (method, params) => notifications.push([method, params]),
       onRequest: async (method, params) => {
