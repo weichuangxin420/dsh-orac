@@ -2,6 +2,7 @@
 
 ## 0.4.2
 
+- 额度浮层改为相对输入框停靠对齐：窄屏下额度芯片换行到左侧时，浮层不再跑出屏幕。
 - 修掉切模型时偶发的「session/model-unavailable: cannot get required service "sessions" in inactive context」：面板把 uiWorkspace / remote / sessions 在插件激活时解析一次并缓存，槽位组件在插件上下文被回收后调用切模型，不会再因为读取已失效的服务而把一次成功的切换报成失败。
 
 ## 0.4.1

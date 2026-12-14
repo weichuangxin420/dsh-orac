@@ -2252,6 +2252,8 @@ window.__ModuleLoader__.load({
 .dshmc-quota-tip-row{display:flex;flex-direction:column;gap:4px}
 .dshmc-quota[aria-busy=true]{cursor:progress}
 .dshmc-quota[data-agy-quota]{padding-inline-start:3px}
+[data-composer-dock]:has(.dshmc-quota[data-agy-quota]){position:relative}
+.dshmc-quota[data-agy-quota]{position:static}
 .dshmc-quota[data-agy-quota] .dshmc-quota-tip,.dshmc-pill[data-agent=codex] .dshmc-quota-tip{box-sizing:border-box;min-width:0;text-align:start;line-height:1.4;gap:5px}
 .dshmc-quota[data-agy-quota] .dshmc-quota-tip{width:min(244px,calc(100vw - 88px))}
 .dshmc-pill[data-agent=codex] .dshmc-quota-tip{width:min(268px,calc(100cqi - 12px));gap:7px}
