@@ -72,12 +72,15 @@ function fixture(options = {}) {
     agentDefaultModel: { currentSelection: () => ({ provider: 'ordinary', model: 'default' }) },
     llm: { registerAdapter: (names, adapter) => { ctx.adapter = adapter; }, resolveCallConfig: async () => {} },
     connection: { fetch: { register: route => { ctx.route = route; return () => {}; } } },
-    on: (event, listener) => { listeners.set(event, listener); },
+    on: (event, listener, options) => { listeners.set(event, listener); listeners.set(event + ':options', options); },
     effect: fn => effects.push(fn()),
   };
   registerCodex(ctx, { activity, toolActivity: 'off' });
   const signal = new AbortController();
   const events = {
+    assertGlobal() {
+      assert.deepEqual(listeners.get('session/event:options'), { global: true });
+    },
     splice(message, target = 'next-step') {
       const event = { type: 'agent/inbox/spliced', data: { target, start: 0, inserted: [message] } };
       sessionEvents.push(event);
@@ -85,11 +88,13 @@ function fixture(options = {}) {
     },
     turnStart() { sessionEvents.push({ type: 'turn/start' }); },
   };
+  events.assertGlobal();
   const stream = async (messages, controller = signal) => {
     const call = await ctx.adapter.prepareCall(CODEX, 'codex');
     return call.stream({ sessionId: 's1', model: 'codex', signal: controller.signal, messages });
   };
   return { ctx, runs, steered, activityCalls, events, signal, stream, effects, agent, listeners };
+
 }
 
 const textOf = chunks => chunks.filter(c => c.type === 'text-delta').map(c => c.text).join('');

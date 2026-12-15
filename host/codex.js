@@ -74,7 +74,9 @@ export function registerCodex(ctx, extra = {}) {
   // The harness persists the steering message in its own inbox and claims it
   // at the next step boundary. Watching the session log never mutates it.
   if (typeof ctx.on === 'function') {
-    ctx.on('session/event', (session, event) => steer.note(session?.id, event));
+    // `global` is required: a session is a scope carrier, and a listener owned
+    // by an enclosing (or unscoped) context must opt in to receive its events.
+    ctx.on('session/event', (session, event) => steer.note(session?.id, event), { global: true });
     if (ctx.codexBridgeSessions.supportsFiles === true) ctx.on('llm/stream', preserveCodexFiles);
   }
   if (typeof ctx.codexBridgeSessions.onCatalogChange === 'function') {
