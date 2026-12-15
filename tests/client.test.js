@@ -214,7 +214,6 @@ test('registers all sidebar, overlay, status, tool-card, composer-dock and appro
   const names = calls.filter(([kind]) => kind === 'register').map(([, options]) => options.name);
   assert.deepEqual(names, [
     'sidebar.session.action',
-    'sidebar.footer.action',
     'shell.overlay',
     'plugins.bundle.config',
     'sidebar.session.row.leading',
@@ -862,8 +861,8 @@ test('only a composer containing an ORAC agent pill hides DSH statistics and cos
   const { ctx, calls } = makeContext();
   plugin.apply(ctx);
   const slot = name => calls.find(([kind, opts]) => kind === 'register' && opts.name === name)[2];
-  const footer = slot('sidebar.footer.action')({ wide: true });
-  const css = footer.children.find(node => node.type === 'style').children[0];
+  const sessionRow = slot('sidebar.session.action')({ wide: true });
+  const css = sessionRow.children.find(node => node.type === 'style').children[0];
   const rule = css.split('\n').find(line => line.startsWith('[data-composer-dock]:has(.dshmc-pill[data-agent])'));
   assert.ok(rule?.includes('[data-composer-stat="activity"]') && rule.includes('[data-composer-stat="usage"]'));
   assert.ok(rule.includes('.cm-dp') && rule.includes('display:none'));

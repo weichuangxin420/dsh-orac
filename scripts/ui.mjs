@@ -134,7 +134,7 @@ try {
         useProjection: key => ({ workingDirectory: window.liveDirectory, contextPressure: pressure })[key],
       };
       ReactDOM.flushSync(() => root.render(h(React.Fragment, null,
-        slots['sidebar.footer.action']({ wide: true }),
+        slots['sidebar.session.action']({ wide: true }),
         slots['shell.overlay']({ useWorkspaces: fn => fn({ items: [{ workspaceId: 'ws', name: 'Workspace' }] }) }),
         h('div', { hidden: true }, Array.from({ length: 40 }, (_, i) =>
           h('div', { key: i }, slots['conversation.chat.turnTail']({ ...props, turn: i + 1, seq: i + 1 })))),
@@ -369,7 +369,7 @@ try {
   assert.equal(await page.locator('.context-meter').count(), 1);
   await page.setViewportSize({ width: 1200, height: 900 });
   for (const agent of ['claude-code', 'codex-cli']) {
-    await page.locator('.dshmc-foot').click();
+    await page.locator('.dshmc-new').click();
     await page.locator('.dshmc-option:has([data-agent="' + agent + '"]) .dshmc-link').click();
     await page.locator('.dshmc-history-row').first().waitFor();
     assert.ok((await page.evaluate(() => historyUrl)).includes('agent=' + agent + '&workspaceId=ws'));

@@ -847,23 +847,6 @@ window.__ModuleLoader__.load({
         wide ? h('span', { className: 'dshmc-new-hint', 'aria-hidden': 'true' }, '⌄') : null);
     }
 
-    /** Sidebar-foot entry, always visible, so the picker is reachable without the row. */
-    function FooterAction({ wide, t }) {
-      const open = useOpen();
-      return h('button', {
-        type: 'button',
-        className: wide ? 'dshmc-foot dshmc-foot-wide' : 'dshmc-foot',
-        title: t('newSessionHint'),
-        'aria-haspopup': 'dialog',
-        'aria-expanded': open ? 'true' : 'false',
-        onClick: () => setOpen(true),
-      },
-      h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-        h('path', { d: 'm1.5 5 6.5-3 6.5 3L8 8zM1.5 8l6.5 3 6.5-3m-13 3 6.5 3 6.5-3',
-          stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round' })),
-      wide ? h('span', { className: 'dshmc-foot-label' }, 'ORAC') : null);
-    }
-
     /** The kind picker, seated in the frame-wide overlay layer. */
     function PickerDialog({ t, useWorkspaces, actions }) {
       const open = useOpen();
@@ -2079,9 +2062,6 @@ window.__ModuleLoader__.load({
 .dshmc-new-icon{display:inline-flex;width:16px;height:16px;flex:0 0 16px;align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary,#a8a8a8)}
 .dshmc-new-label{flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dshmc-new-hint{display:inline-flex;align-items:center;color:var(--dsw-alias-label-tertiary,#7a7a7a)}
-.dshmc-foot{display:flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#a8a8a8);font:inherit;font-size:12.5px;cursor:pointer}
-.dshmc-foot:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(255,255,255,.07));color:var(--dsw-alias-label-primary,#f2f2f2)}
-.dshmc-foot-wide{justify-content:flex-start}
 .dshmc-minimax-icon{display:block;object-fit:contain;filter:brightness(0) invert(1)}
 .dshmc-row-mark{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;color:#ffffff;background:transparent}
 :has(> [data-session-schedule-mark]) > .dshmc-row-mark{display:none}
@@ -2570,13 +2550,9 @@ window.__ModuleLoader__.load({
 
         ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
           name: 'sidebar.session.action', id: 'minimax-new-session', locale: ns,
-        }, props => h(NewSessionRow, { wide: props.wide !== false, t })));
-
-        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-          name: 'sidebar.footer.action', id: 'minimax-new', order: 20, locale: ns,
         }, props => h(React.Fragment, null,
           headStyleInstalled ? null : h('style', null, styles),
-          h(FooterAction, { wide: props.wide !== false, t }))));
+          h(NewSessionRow, { wide: props.wide !== false, t }))));
 
         ctx.slots.inject('shell.overlay', () => ctx.slots.register({
           name: 'shell.overlay', id: 'minimax-picker', order: 900, locale: ns,
