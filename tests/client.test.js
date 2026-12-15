@@ -394,6 +394,35 @@ test('startCodex opens a native workspace session without changing the global DS
   assert.deepEqual(sessions.archived, []);
 });
 
+test('codex picker exposes per-host model catalogs and forwards the chosen model and effort', async () => {
+  const requests = [];
+  const fetch = async (url, options = {}) => {
+    requests.push({ url, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : undefined });
+    if (url.startsWith('api/dsh-orac/codex') && options.method !== 'POST') {
+      return Response.json({
+        ok: true,
+        profiles: [{ id: 'saved', alias: 'dev', model: 'gpt-6.3-astra', effort: 'max' }],
+        catalogs: { dev: [{ id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', efforts: [{ id: 'low', label: 'low' }, { id: 'max', label: 'max' }], defaultEffort: 'low' }] },
+      });
+    }
+    return Response.json({ ok: true });
+  };
+  const { plugin } = loadPlugin(fetch);
+  const { ctx, sessions, remote } = makeContext();
+  remote.session.create = async () => ({ ok: true, value: { sessionId: 'codex-id' } });
+  const actions = plugin.createActions(ctx);
+  const hosts = await actions.listCodexHosts();
+  assert.deepEqual(hosts.profiles.map(p => p.id), ['saved']);
+  assert.deepEqual(hosts.catalogs.dev.map(m => m.id), ['gpt-6.3-astra']);
+  assert.equal(await actions.startCodex('workspace', 'saved', 'gpt-6.2-sol', 'high'), 'codex-id');
+  assert.deepEqual(requests.at(-1), {
+    url: 'api/dsh-orac/codex',
+    method: 'POST',
+    body: { sessionId: 'codex-id', workspaceId: 'workspace', profileId: 'saved', model: 'gpt-6.2-sol', effort: 'high' },
+  });
+  assert.deepEqual(sessions.opened, ['codex-id']);
+});
+
 test('missing profiles and binding failures never open a session on the wrong agent', async () => {
   const { plugin } = loadPlugin(async (url, options = {}) => {
     if (options.method !== 'POST') return Response.json({ ok: true });

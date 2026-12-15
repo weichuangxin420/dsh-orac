@@ -341,6 +341,30 @@ test('registerCodex defaults new sessions to the host preferred model (or gpt-6.
   });
 });
 
+test('registerCodex picker lists host catalogs and honors the picked model and effort', async () => {
+  const f = fixture();
+  f.ctx.codexBridgeSessions.profiles = () => [{ id: 'saved', alias: 'codex-vps', model: 'gpt-6.3-astra', effort: 'max' }];
+  f.ctx.codexBridgeSessions.models = () => [
+    {
+      id: 'gpt-6.3-astra', displayName: 'GPT-6.3-Astra', defaultEffort: 'low',
+      efforts: [{ id: 'low', label: 'low' }, { id: 'max', label: 'max' }],
+    },
+    { id: 'gpt-6.2-sol', displayName: 'GPT-6.2-Sol', defaultEffort: 'medium', efforts: [{ id: 'medium', label: 'medium' }] },
+  ];
+  const listing = await (await f.ctx.route.fetch(new Request('http://localhost/api/dsh-orac/codex'))).json();
+  assert.deepEqual(listing.profiles, [{ id: 'saved', alias: 'codex-vps', model: 'gpt-6.3-astra', effort: 'max' }]);
+  assert.deepEqual(listing.catalogs, {
+    'codex-vps': [
+      { id: 'gpt-6.3-astra', name: 'GPT-6.3-Astra', efforts: [{ id: 'low', label: 'low' }, { id: 'max', label: 'max' }], defaultEffort: 'low' },
+      { id: 'gpt-6.2-sol', name: 'GPT-6.2-Sol', efforts: [{ id: 'medium', label: 'medium' }], defaultEffort: 'medium' },
+    ],
+  });
+  assert.equal((await f.post({ model: 'gpt-6.2-sol', effort: 'medium' })).status, 200);
+  assert.deepEqual(f.selections.at(-1), { provider: CODEX, model: 'gpt-6.2-sol', reasoningEffort: 'medium' });
+  assert.equal((await f.post({ model: 'gpt-6.2-sol', effort: 'max' })).status, 400);
+  assert.equal((await f.post({ model: 'not-a-model' })).status, 400);
+});
+
 test('registerCodex forwards catalog updates to llm/adapters-updated and cleans up on dispose', () => {
   const emitted = [];
   let listener = null;

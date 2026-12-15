@@ -85,29 +85,59 @@ export function registerCodex(ctx, extra = {}) {
     }));
   }
   ctx.llm.registerAdapter([CODEX], codexAdapter(ctx, lifetime.signal, extra, steer));
+  const readCatalog = alias => {
+    const raw = typeof ctx.codexBridgeSessions.models === 'function' ? ctx.codexBridgeSessions.models(alias) : [];
+    return Array.isArray(raw) ? raw.filter(m => m && typeof m.id === 'string' && !m.hidden) : [];
+  };
+  // The picker needs a compact catalog per host so the card can offer the same
+  // model + reasoning effort choice as the other agents before a session exists.
+  const pickerModels = alias => readCatalog(alias).map(entry => {
+    const described = describeCodexModel(entry);
+    return {
+      id: described.id,
+      name: described.name,
+      efforts: (described.reasoning?.efforts ?? []).map(e => ({ id: e.id, label: e.name })),
+      ...(described.reasoning?.defaultEffort ? { defaultEffort: described.reasoning.defaultEffort } : {}),
+    };
+  });
   registerPicker(ctx, {
     path: 'codex', provider: CODEX, name: 'VPS Codex',
-    describe: () => ({ profiles: ctx.codexBridgeSessions.profiles() }),
-    model({ profileId }) {
+    describe: () => {
+      const profiles = ctx.codexBridgeSessions.profiles();
+      const catalogs = {};
+      for (const profile of Array.isArray(profiles) ? profiles : []) {
+        if (profile?.alias && !Object.prototype.hasOwnProperty.call(catalogs, profile.alias)) catalogs[profile.alias] = pickerModels(profile.alias);
+      }
+      return { profiles, catalogs };
+    },
+    model({ profileId, model, effort }) {
       if (!profileId || typeof profileId !== 'string') throw new Error('请先选择 VPS Codex 主机。');
       const profiles = ctx.codexBridgeSessions.profiles();
       const profile = Array.isArray(profiles) ? profiles.find(p => p.id === profileId) : undefined;
-      const readCatalog = alias => {
-        const raw = typeof ctx.codexBridgeSessions.models === 'function' ? ctx.codexBridgeSessions.models(alias) : [];
-        return Array.isArray(raw) ? raw.filter(m => m && typeof m.id === 'string' && !m.hidden) : [];
-      };
       const hostCatalog = profile?.alias ? readCatalog(profile.alias) : [];
       const catalog = hostCatalog.length ? hostCatalog : readCatalog();
-      const preferred = (profile?.model && catalog.find(m => m.id === profile.model))
-        || catalog.find(m => m.id === 'gpt-6.3-astra')
-        || catalog.find(m => m.isDefault)
-        || catalog[0];
+      const requested = typeof model === 'string' && model.trim() ? model.trim() : undefined;
+      const wantedEffort = typeof effort === 'string' && effort.trim() ? effort.trim() : undefined;
+      // No catalog cached yet (host never connected): keep what the card held.
+      if (requested && !catalog.length) return { model: requested, ...(wantedEffort ? { reasoningEffort: wantedEffort } : {}) };
+      let preferred;
+      if (requested) {
+        preferred = catalog.find(m => m.id === requested);
+        if (!preferred) throw new Error('这台 VPS Codex 主机没有模型：' + requested);
+      } else {
+        preferred = (profile?.model && catalog.find(m => m.id === profile.model))
+          || catalog.find(m => m.id === 'gpt-6.3-astra')
+          || catalog.find(m => m.isDefault)
+          || catalog[0];
+      }
       if (!preferred) return defaultModel.id;
       const described = describeCodexModel(preferred);
       const effortList = described.reasoning?.efforts ?? [];
-      const effort = (profile?.effort && effortList.some(e => e.id === profile.effort) ? profile.effort : undefined)
+      if (wantedEffort && !effortList.some(e => e.id === wantedEffort)) throw new Error('模型 ' + preferred.id + ' 不支持推理档位：' + wantedEffort);
+      const chosenEffort = wantedEffort
+        ?? (profile?.effort && effortList.some(e => e.id === profile.effort) ? profile.effort : undefined)
         ?? described.reasoning?.defaultEffort;
-      return { model: preferred.id, ...(effort ? { reasoningEffort: effort } : {}) };
+      return { model: preferred.id, ...(chosenEffort ? { reasoningEffort: chosenEffort } : {}) };
     },
     prepare: options => ctx.codexBridgeSessions.bind(options),
   });

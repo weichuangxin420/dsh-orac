@@ -710,9 +710,20 @@ window.__ModuleLoader__.load({
         return data.profiles;
       }
 
-      async function startCodex(workspaceId, profileId) {
+      async function listCodexHosts() {
+        const data = await api('codex');
+        if (!Array.isArray(data.profiles)) throw new Error('Codex Bridge unavailable');
+        const catalogs = data.catalogs && typeof data.catalogs === 'object' ? data.catalogs : {};
+        return { profiles: data.profiles, catalogs };
+      }
+
+      async function startCodex(workspaceId, profileId, model, effort) {
         if (!workspaceId || !profileId) throw new Error('Codex requires a workspace and a host.');
-        return startAgent(workspaceId, codex, sessionId => api('codex', { sessionId, workspaceId, profileId }));
+        return startAgent(workspaceId, codex, sessionId => api('codex', {
+          sessionId, workspaceId, profileId,
+          ...(model ? { model } : {}),
+          ...(effort ? { effort } : {}),
+        }));
       }
 
       async function listAntigravity(models = false, refresh = false) {
@@ -805,7 +816,7 @@ window.__ModuleLoader__.load({
 
       return {
         listModels, resolveModel, startNative, startMiniMax,
-        listCodex, startCodex,
+        listCodex, listCodexHosts, startCodex,
         listAntigravity, startAntigravity, listHistory, importHistory, setAntigravityMode,
         listAntigravityHistory: listHistory, importAntigravity: importHistory,
         setSessionMode: setAntigravityMode,
@@ -871,6 +882,9 @@ window.__ModuleLoader__.load({
       const [codexCliLoading, setCodexCliLoading] = useState(false);
       const [codexCliModel, setCodexCliModel] = useState(() => readStoredModel(CODEX_CLI_MODEL_KEY));
       const [codexCliEffort, setCodexCliEffort] = useState(() => readStoredModel(CODEX_CLI_EFFORT_KEY));
+      const [codexCatalogs, setCodexCatalogs] = useState({});
+      const [codexModel, setCodexModel] = useState(() => readStoredModel(CODEX_MODEL_KEY));
+      const [codexEffort, setCodexEffort] = useState(() => readStoredModel(CODEX_EFFORT_KEY));
       const [showHistory, setShowHistory] = useState('');
       const [search, setSearch] = useState('');
       const [historyItems, setHistoryItems] = useState(null);
@@ -909,6 +923,7 @@ window.__ModuleLoader__.load({
         if (first.current && typeof first.current.focus === 'function') first.current.focus();
         let alive = true;
         setProfiles(null);
+        setCodexCatalogs({});
         setModels(null);
         setGravity(null);
         setGravityLoading(false);
@@ -937,8 +952,8 @@ window.__ModuleLoader__.load({
         loadCli(actions.listAntigravity, setGravity, setGravityLoading);
         loadCli(actions.listClaudeCode, setClaudeState, setClaudeLoading);
         loadCli(actions.listCodexCli, setCodexCliState, setCodexCliLoading);
-        actions.listCodex()
-          .then(list => { if (alive) setProfiles(list); })
+        actions.listCodexHosts()
+          .then(result => { if (alive) { setProfiles(result.profiles); setCodexCatalogs(result.catalogs); } })
           .catch(() => { if (alive) setProfiles(false); });
         actions.listModels(force)
           .then((list) => {
@@ -972,11 +987,24 @@ window.__ModuleLoader__.load({
       if (!open) return null;
 
       const profile = profiles && (profiles.find(entry => entry.id === profileId) || profiles[0]);
-      const label = entry => [entry.alias, entry.model, entry.effort, t(entry.native ? 'codexNative' : 'codexTools'),
+      const label = (entry, compact = false) => [entry.alias, compact ? null : entry.model, compact ? null : entry.effort,
+        t(entry.native ? 'codexNative' : 'codexTools'),
         ...((buildWindowQuota(entry.rateLimits, t)?.items || []).map(q => q.shortLabel + ' ' + q.remaining + '%'))]
         .filter(Boolean).join(' · ');
       const codexHint = !workspaceId ? t('noWorkspace') : profiles === null ? t('codexLoading')
         : profiles === false ? t('codexMissing') : !profile ? t('codexSetup') : '';
+      const codexCatalog = profile && codexCatalogs && Array.isArray(codexCatalogs[profile.alias]) ? codexCatalogs[profile.alias] : [];
+      const selectedCodexEntry = codexCatalog.find(m => m.id === codexModel)
+        || codexCatalog.find(m => m.id === profile?.model)
+        || codexCatalog.find(m => m.id === 'gpt-6.3-astra')
+        || codexCatalog[0];
+      const selectedCodex = selectedCodexEntry ? selectedCodexEntry.id : (profile?.model || 'codex');
+      const codexEffortChoices = Array.isArray(selectedCodexEntry?.efforts) ? selectedCodexEntry.efforts : [];
+      const selectedCodexEffort = codexEffortChoices.length
+        ? (codexEffortChoices.some(e => e.id === codexEffort) ? codexEffort
+          : (selectedCodexEntry.defaultEffort && codexEffortChoices.some(e => e.id === selectedCodexEntry.defaultEffort)
+            ? selectedCodexEntry.defaultEffort : codexEffortChoices[0].id))
+        : undefined;
 
       const miniHint = models === null ? t('modelLoading') : !models.length
         ? t(miniError === 'restart' ? 'hostRestart' : miniError === 'missing' ? 'minimaxMissing' : miniError === 'login' ? 'minimaxLogin' : 'minimaxFailed') : '';
@@ -1031,7 +1059,7 @@ window.__ModuleLoader__.load({
         setError('');
         try {
           if (kind === 'native') actions.startNative(workspaceId);
-          else if (kind === 'codex') await actions.startCodex(workspaceId, profile.id);
+          else if (kind === 'codex') await actions.startCodex(workspaceId, profile.id, codexCatalog.length ? selectedCodex : undefined, codexEffortChoices.length ? selectedCodexEffort : undefined);
           else if (kind === 'antigravity') await actions.startAntigravity(workspaceId, selected, selectedEffort);
           else if (kind === 'claude-code') await actions.startClaudeCode(workspaceId, selectedClaude, selectedClaudeEffort);
           else if (kind === 'codex-cli') await actions.startCodexCli(workspaceId, selectedCodexCli, selectedCodexCliEffort);
@@ -1110,8 +1138,19 @@ window.__ModuleLoader__.load({
               storeModel(value, MODEL_KEY);
             })),
           card('codex', 'VPS Codex', t('codexBody'), h(CodexMark, { size: 19 }), codexHint,
-            profile && (profiles.length === 1 ? h('span', { className: 'dshmc-host' }, label(profile))
-              : select(t('codexHost'), profile.id, profiles.map(p => ({ id: p.id, label: label(p) })), setProfileId))),
+            profile && h(React.Fragment, null,
+              profiles.length === 1 ? h('span', { className: 'dshmc-host' }, label(profile, codexCatalog.length > 0))
+                : select(t('codexHost'), profile.id, profiles.map(p => ({ id: p.id, label: label(p, codexCatalog.length > 0) })), setProfileId),
+              codexCatalog.length > 0 && h('div', { className: 'dshmc-control-row' },
+                select(t('modelLabel'), selectedCodex, codexCatalog.map(m => ({ id: m.id, label: m.name || m.id })), value => {
+                  setCodexModel(value);
+                  storeModel(value, CODEX_MODEL_KEY);
+                }, 'dshmc-select-grow'),
+                codexEffortChoices.length > 0 ? select(t('agyEffort'), selectedCodexEffort,
+                  codexEffortChoices.map(e => ({ id: e.id, label: EFFORT_LABELS[e.id] || e.label || e.id })), value => {
+                    setCodexEffort(value);
+                    storeModel(value, CODEX_EFFORT_KEY);
+                  }, 'dshmc-select-effort') : null))),
           card('antigravity', 'Antigravity CLI', gravity?.error ? t('agyCatalog') : t('agyBody'),
             h(AntigravityMark, { size: 20 }), gravityHint,
             gravityModels.length > 0 && h(React.Fragment, null,
@@ -2020,6 +2059,8 @@ window.__ModuleLoader__.load({
     const CLAUDE_EFFORT_KEY = 'dsh-orac:claude-effort';
     const CODEX_CLI_MODEL_KEY = 'dsh-orac:codex-cli-model';
     const CODEX_CLI_EFFORT_KEY = 'dsh-orac:codex-cli-effort';
+    const CODEX_MODEL_KEY = 'dsh-orac:codex-model';
+    const CODEX_EFFORT_KEY = 'dsh-orac:codex-effort';
 
     /** Last model or effort preference the operator picked for an agent, if any. */
     function readStoredModel(key = MODEL_KEY) {
