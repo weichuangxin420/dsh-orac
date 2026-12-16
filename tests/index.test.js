@@ -126,6 +126,7 @@ echo '${JSON.stringify(usage)}'
       antigravityCommand: fakeAgy,
       claudeCodeCommand: fakeClaude,
       codexCliCommand: fakeCodexCli,
+      opencodeCommand: path.join(root, 'missing-opencode'),
       syncOnStart: false,
       watchSessionStore: false,
       syncIntervalMinutes: 0,
@@ -174,6 +175,12 @@ echo '${JSON.stringify(usage)}'
     assert.equal(status.agents.antigravity.available, true);
     assert.equal(status.agents.claudeCode.available, true);
     assert.equal(status.agents.codexCli.available, true);
+    assert.equal(status.agents.opencode.available, false);
+    assert.equal(status.agents.opencode.models, 0);
+    const opencodeRes = await routes.get('/api/dsh-orac/opencode').fetch(new Request('http://localhost/api/dsh-orac/opencode'));
+    const opencodeInfo = await opencodeRes.json();
+    assert.equal(opencodeInfo.available, false);
+    assert.deepEqual(opencodeInfo.models, []);
     assert.equal(status.agents.custom.length, 1);
     assert.equal(status.agents.custom[0].id, 'claude-code');
     assert.equal(status.agents.custom[0].available, true);

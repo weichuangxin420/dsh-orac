@@ -1,5 +1,12 @@
 # 更新记录
 
+## 0.5.0
+
+- 新增 **OpenCode** 外接助手（「新建会话」选择器卡片、侧边栏标题标记、模型与推理档位选择）：通过本机 `opencode acp`（Agent Client Protocol v1）接入 OpenCode CLI。
+- 模型目录来自 ACP `session/new` 的 `configOptions`，并逐个模型探测可选推理档位后缓存在 `dsh-orac/opencode/catalog.json`；卡片上可手动刷新。
+- 支持 Build / Plan 模式切换、跨进程 `session/resume` 恢复、空闲五分钟后优雅关闭进程、思考流/工具卡片/Token 用量实时推送与 DSH 单次审批。
+- 用 `opencodeCommand` 指定可执行文件，默认自动探测 `opencode`。
+
 ## 0.4.5
 
 - 「新建会话」里的 VPS Codex 卡片现在可以直接选 **模型** 和 **推理档位**（与 Antigravity、Claude Code、Codex CLI 卡片一致）：卡片列出该主机缓存过的模型目录，选中的模型和档位随创建会话一起发送，并各自独立保存在本地；未选择的项沿用主机连接保存的默认值。目录来自 dsh-codex-bridge 的连接快照或本地缓存，未连接过的主机仍只显示连接摘要。

@@ -1,6 +1,6 @@
 # dsh-orac
 
-在 DeepSeek Harness 工作区直接新建 **DSH 原生会话、MiniMax Code 会话、VPS Codex 会话、Antigravity CLI 会话、Claude Code CLI 会话或 Codex CLI 会话**（并可通过 `acpAgents` 扩展自定义 ACP Agent）。所有会话共用 DSH 的侧边栏、输入框、消息流、模型选择器（自动按当前助手隔离过滤）、停止按钮和审批体验，且新建或切换外接助手模型均不会改变 DSH 全局默认模型。MiniMax Code 还能把已有的本地对话同步到工作区。
+在 DeepSeek Harness 工作区直接新建 **DSH 原生会话、MiniMax Code 会话、VPS Codex 会话、Antigravity CLI 会话、Claude Code CLI 会话、OpenCode 会话或 Codex CLI 会话**（并可通过 `acpAgents` 扩展自定义 ACP Agent）。所有会话共用 DSH 的侧边栏、输入框、消息流、模型选择器（自动按当前助手隔离过滤）、停止按钮和审批体验，且新建或切换外接助手模型均不会改变 DSH 全局默认模型。MiniMax Code 还能把已有的本地对话同步到工作区。
 
 ## 它做什么
 
@@ -10,6 +10,7 @@
 4. **新建 Antigravity CLI 会话**。通过本机 `agy acp` 接入 Antigravity CLI，支持读取带推理档位的完整模型列表、独立会话绑定、重启后恢复原会话以及 DSH 单次工具审批。
 5. **新建 Claude Code CLI 会话**。通过本机 `claude` 双向 `stream-json` 控制协议接入 Claude Code CLI，支持实时模型/档位发现、磁盘目录缓存、跨进程 `--resume` 恢复、执行模式切换（默认模式 / 规划模式 / 自动编辑 / 自动执行）、`can_use_tool` 单次审批、`AskUserQuestion` 交互与 Diff 预览。
 6. **新建 Codex CLI 会话**。通过本机 `codex app-server --stdio` JSON-RPC 2.0 接入本机 Codex CLI，支持 `model/list` 模型与推理档位发现、磁盘目录缓存、跨进程 `thread/resume` 恢复、执行模式切换、命令/文件修改单次审批与 `requestUserInput` 交互。
+7. **新建 OpenCode 会话**。通过本机 `opencode acp`（Agent Client Protocol v1）接入 OpenCode CLI，支持读取并缓存全部可用模型（如 `opencode-go/...`）及每个模型的推理档位、跨进程 `session/resume` 恢复、Build/Plan 模式切换、思考流与工具卡片实时展示以及 DSH 单次审批。
 
 ## 安装
 
@@ -49,6 +50,14 @@ npx pnpm@11.28.5 install
 - 主机绑定保存在配置目录下的 `dsh-codex-bridge/orac/`。空闲五分钟后释放连接，下次发送时恢复原线程。远端线程已删除或工作区路径发生变化时，请新建会话。
 - 没有启用桥接插件或尚未配置连接时，Codex 入口会给出提示。原生会话和 MiniMax Code 可继续使用。独立面板的历史会话不会自动导入。
 
+## 创建 OpenCode 会话
+
+1. 在本机安装 OpenCode v2.5 或更高版本（`opencode` 可执行文件），并在终端完成登录（`opencode auth login`）或导入 `opencode-go` 等凭据。可用 `opencode models` 确认模型列表；如果 `opencode` 不在常见 PATH 位置，可在配置中指定 `opencodeCommand`。
+2. 点击工作区旁边的 **＋** 或 **新建会话**，在 **OpenCode** 卡片里选择**模型**和**推理档位**（可先点刷新更新模型目录）。默认模型为 OpenCode 当前默认模型，选择会各自独立保存在本地，不与其它助手互相覆盖。
+3. 点击 **OpenCode**，在 DSH 原生输入框里发消息。首次发送时才会启动独立的 `opencode acp` 进程；点击 DSH 停止按钮会发送 `session/cancel` 中断当前回合。
+
+模型目录来自 ACP `session/new` 返回的 `configOptions`，并逐个模型探测其可选推理档位后缓存在配置目录 `dsh-orac/opencode/catalog.json`；可在卡片上点刷新重新探测。模型、推理档位与 Build/Plan 模式在会话空闲时切换即时生效。会话绑定（原始 OpenCode 会话 ID、工作区与模式）保存在 `dsh-orac/opencode/` 下，空闲五分钟后先优雅 `session/close` 再回收子进程，再次发送时用原会话 ID `session/resume` 恢复。工具调用由 OpenCode 自身在本机执行，需要确认的操作通过 DSH 单次审批卡片选择允许一次或拒绝。暂不支持导入终端里已有的 OpenCode 会话。
+
 ## 创建 Antigravity CLI 会话
 
 1. 在本机安装 Antigravity CLI（`agy`）并运行 `agy login` 完成登录；如果可执行文件不在常见 PATH 位置，可在配置中指定 `antigravityCommand`。
@@ -84,7 +93,7 @@ Claude 从当前项目的 JSONL 记录读取用户与助手文本，支持 `CLAU
 
 - **输入框统计**。外接助手会话隐藏输入框下方的 DSH 轮次、速度、Token、缓存和费用统计，保留助手信息与模式控件。切回 DSH 原生会话后恢复显示，不影响费用记录和统计页面。
 - **工具调用统计**。进度栏右侧显示本轮工具调用总数和已完成操作的增删行数。等待审批、拒绝、失败或停止的操作不计入改动行数。每个会话保留最近 40 轮的工具记录。每轮最近 80 次调用和仍在执行的操作保留详细预览，更早的已结束操作保留名称、状态和行数。
-- **新建会话**。桌面端以双列卡片（窄窗口单列）选择六个内置助手或自定义 ACP Agent。工作区右侧的 ＋、新建会话行右侧的按钮和 ⌘N 都会打开同一个选择器。新建任意外接助手会话均按会话独立绑定，不改变 DSH 全局默认模型。
+- **新建会话**。桌面端以双列卡片（窄窗口单列）选择七个内置助手或自定义 ACP Agent。工作区右侧的 ＋、新建会话行右侧的按钮和 ⌘N 都会打开同一个选择器。新建任意外接助手会话均按会话独立绑定，不改变 DSH 全局默认模型。
 - **工具卡片、实时进度栏、Diff 预览与输入框状态栏**：通过 `/api/dsh-orac/events` SSE 实时推送，回合执行中会在输入框上方自动展示动态进度栏与实时 Diff；结束后收拢到轮次末尾的可折叠非可执行工具卡片中（点击文件路径打开右侧栏预览）；审批面板内置命令与彩色 Diff 预览；输入框底部状态栏展示当前外接助手信息（Codex 主机/模型、Antigravity / 自定义 ACP 模式切换、MiniMax 标识）。
 - **扩展任意 ACP Agent**：在 `cordis.patch.yml` 的 `config.acpAgents` 中声明任意兼容 ACP v1 的 CLI（如 Claude Code ACP、Gemini CLI 等），即可零代码获得新建卡片、独立会话恢复、工具卡片、审批 Diff 与侧边栏标记。
 - **区分标记**：MiniMax Code、Codex 和 Antigravity CLI 会话在侧边栏标题前各自显示专属图标标记（手工切换会话模型后会随当前路由自动更新）。
@@ -92,7 +101,7 @@ Claude 从当前项目的 JSONL 记录读取用户与助手文本，支持 `CLAU
 - **继续对话**：直接点进去发消息。你看到的是 DSH 的原生对话界面，实际回答来自 MiniMax Code；思考过程显示在「思考」折叠块里，工具调用显示为工具卡片。
 - **切模型**：会话顶部模型选择器里选 `MiniMax Code` 下的模型；推理档位（low/medium/high/xhigh/max）随模型给出。
 - **手动同步**：让 Agent 调用 `minimax_sync` 工具，或在重启/10 分钟后自动进行。
-- **看状态**：设置 → 插件 → dsh-orac 的详情页有一张只读卡片（每 5 秒自动刷新），显示插件版本、MiniMax Code / Codex / Antigravity CLI 的可用状态（含连接数或已发现模型数）、会话目录、已镜像会话数、实时监听状态、上次同步结果和上次错误。
+- **看状态**：设置 → 插件 → dsh-orac 的详情页有一张只读卡片（每 5 秒自动刷新），显示插件版本、MiniMax Code / VPS Codex / Antigravity CLI / Claude Code CLI / Codex CLI / OpenCode 的可用状态（含连接数或已发现模型数）、会话目录、已镜像会话数、实时监听状态、上次同步结果和上次错误。
 - **附件**：图片会按 ACP 的 image 块转给 MiniMax（问题文字不会被图片挤掉）；文件附件暂不支持，会在提示里说明。
 - **选模型**：选择器里可以直接选 MiniMax 模型（例如 M4 需要单独额度）和 Antigravity 模型，两者各自记住上次的选择，互不覆盖。
 
@@ -104,6 +113,7 @@ Claude 从当前项目的 JSONL 记录读取用户与助手文本，支持 `CLAU
 | `antigravityCommand` | 自动探测 | `agy` 可执行文件；默认查找 `PATH`、`~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin` |
 | `claudeCodeCommand` | 自动探测 | `claude` 可执行文件；默认查找 `PATH`、`~/.local/bin`、`~/.nvm/versions/node/*/bin`、`/opt/homebrew/bin`、`/usr/local/bin` |
 | `codexCliCommand` | 自动探测 | `codex` 可执行文件；默认查找 `PATH`、`~/.local/bin`、`~/.nvm/versions/node/*/bin`、`/opt/homebrew/bin`、`/usr/local/bin` |
+| `opencodeCommand` | 自动探测 | `opencode` 可执行文件；默认查找 `PATH`、`~/.local/bin`、`~/.nvm/versions/node/*/bin`、`/opt/homebrew/bin`、`/usr/local/bin` |
 | `acpAgents` | `[]` | 自定义 ACP v1 Agent 列表，每项包含 `{ id, name, command, args?, description?, env? }` |
 | `model` | MiniMax Code 当前默认模型 | 镜像会话绑定、且新建会话使用的模型 |
 | `permissionMode` | `auto` | MiniMax Code 的工具权限模式：`default` / `auto` / `bypassPermissions` |
@@ -173,6 +183,7 @@ host/codex.js          VPS Codex 会话绑定、动态模型/档位、原生流�
 host/antigravity.js    Antigravity CLI 发现、分组模型持久化、模式切换、历史导入、独立 ACP 会话与恢复
 host/claude-code.js    Claude Code CLI 发现、stream-json 双向控制协议、模型/模式切换、审批、问答与 --resume 恢复
 host/codex-cli.js      本机 Codex CLI 发现、app-server JSON-RPC 2.0、模型/模式切换、审批、问答与 thread/resume 恢复
+host/opencode.js       OpenCode CLI 发现、ACP 会话、模型目录与档位探测/缓存、模型/模式切换、审批与 session/resume 恢复
 host/custom-acp.js     通用自定义 ACP v1 Agent 中心（config.acpAgents 零代码扩展）
 host/store.js          插件状态（会话映射、模型目录缓存、并发安全持久化）
 host/index.js          插件入口：生命周期、状态/活动/模式/历史接口、孤儿绑定清理、定时同步与 minimax_sync 工具

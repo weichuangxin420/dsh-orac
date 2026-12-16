@@ -17,8 +17,10 @@ window.__ModuleLoader__.load({
     const claudeDefault = 'claude-default';
     const codexCli = 'codex-cli';
     const codexCliDefault = 'codex-cli-default';
+    const opencode = 'opencode-acp';
+    const opencodeDefault = 'opencode-default';
     const endpoint = 'api/dsh-orac/';
-    const ORAC_PROVIDERS = new Set([provider, codex, agy, claude, codexCli]);
+    const ORAC_PROVIDERS = new Set([provider, codex, agy, claude, codexCli, opencode]);
     const isOracProvider = route => ORAC_PROVIDERS.has(route) || (typeof route === 'string' && route.startsWith('acp:'));
 
     /** The official MiniMax mark, white on transparent (extracted from minimax.io). */
@@ -94,6 +96,17 @@ window.__ModuleLoader__.load({
       codexCliModel: 'Codex CLI model',
       codexCliCatalog: 'Model list unavailable. You can use the CLI default.',
       codexCliModeLabel: 'Codex CLI mode',
+      opencodeSession: 'OpenCode conversation',
+      opencodeBody: 'Use the local OpenCode CLI and its opencode-go models in this workspace.',
+      opencodeMissing: 'Install OpenCode or set opencodeCommand in ORAC.',
+      opencodeLogin: 'Sign in with opencode auth login, then retry.',
+      opencodeChecking: 'Checking OpenCode…',
+      opencodeDefault: 'OpenCode default',
+      opencodeModel: 'OpenCode model',
+      opencodeCatalog: 'Model list unavailable. You can use the OpenCode default.',
+      opencodeModeLabel: 'OpenCode mode',
+      effortDefault: 'Model default',
+      modeBuild: 'Build',
       modeDefault: 'Default',
       modeHint: 'Changes this assistant’s mode. DSH permissions are set separately in the composer.',
       modeBusy: 'You can switch modes after this turn.',
@@ -227,6 +240,17 @@ window.__ModuleLoader__.load({
       codexCliModel: 'Codex CLI 模型',
       codexCliCatalog: '暂时无法读取模型列表，可以使用 CLI 默认模型。',
       codexCliModeLabel: 'Codex CLI 模式',
+      opencodeSession: 'OpenCode 会话',
+      opencodeBody: '使用本机 OpenCode（opencode-go 等模型），在当前工作区调用工具。',
+      opencodeMissing: '请安装 OpenCode，或在 ORAC 中设置 opencodeCommand。',
+      opencodeLogin: '请在终端运行 opencode auth login 登录后重试。',
+      opencodeChecking: '正在检查 OpenCode…',
+      opencodeDefault: '跟随 OpenCode 默认模型',
+      opencodeModel: 'OpenCode 模型',
+      opencodeCatalog: '暂时无法读取模型列表，可以使用 OpenCode 默认模型。',
+      opencodeModeLabel: 'OpenCode 模式',
+      effortDefault: '模型默认',
+      modeBuild: '构建',
       modeDefault: '默认模式',
       modeHint: '这里切换助手的工作模式。DSH 权限在输入框内单独设置。',
       modeBusy: '本轮结束后可切换模式',
@@ -292,7 +316,7 @@ window.__ModuleLoader__.load({
     };
 
     const EFFORT_LABELS = { minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', max: 'Max' };
-    const MODE_KEYS = { default: 'modeDefault', plan: 'modePlan', 'accept-edits': 'modeAcceptEdits', auto: 'modeAuto' };
+    const MODE_KEYS = { default: 'modeDefault', plan: 'modePlan', 'accept-edits': 'modeAcceptEdits', auto: 'modeAuto', build: 'modeBuild' };
     const STATUS_KEYS = {
       running: 'toolRunning', completed: 'toolCompleted', failed: 'toolFailed',
       declined: 'toolDeclined', stopped: 'toolStopped', approval: 'toolApproval', queued: 'toolQueued',
@@ -612,6 +636,15 @@ window.__ModuleLoader__.load({
         h('line', { x1: 12, y1: 12, x2: 7.5, y2: 4.0 })));
     }
 
+    // The OpenCode mark: an open frame with a filled lower block (monochrome).
+    function OpenCodeMark({ size = 16 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 512 512', fill: 'none', 'aria-hidden': 'true',
+      },
+      h('path', { d: 'M320 224V352H192V224H320Z', fill: '#ffffff', fillOpacity: 0.55 }),
+      h('path', { d: 'M384 416H128V96H384V416ZM320 160H192V352H320V160Z', fill: '#ffffff', fillRule: 'evenodd' }));
+    }
+
     function AcpMark({ size = 16 }) {
       return h('svg', { width: size, height: size, viewBox: '0 0 20 20', fill: 'none',
         stroke: '#ffffff', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
@@ -759,6 +792,17 @@ window.__ModuleLoader__.load({
         return startAgent(workspaceId, codexCli, sessionId => api('codex-cli', { ...payload, sessionId }));
       }
 
+      async function listOpenCode(models = false, refresh = false) {
+        const query = models ? (refresh ? '?models=1&refresh=1' : '?models=1') : '';
+        return api('opencode' + query);
+      }
+
+      async function startOpenCode(workspaceId, model = opencodeDefault, effort) {
+        if (!workspaceId) throw new Error('OpenCode requires a workspace.');
+        const payload = { workspaceId, model, ...(effort ? { effort } : {}) };
+        return startAgent(workspaceId, opencode, sessionId => api('opencode', { ...payload, sessionId }));
+      }
+
       async function listHistory(workspaceId, agent = 'antigravity') {
         if (!workspaceId) return [];
         const data = await api('history?agent=' + encodeURIComponent(agent) + '&workspaceId=' + encodeURIComponent(workspaceId));
@@ -828,6 +872,7 @@ window.__ModuleLoader__.load({
         },
         listClaudeCode, startClaudeCode,
         listCodexCli, startCodexCli,
+        listOpenCode, startOpenCode,
         selectSessionModel,
         listCustomAgents, startCustomAgent,
       };
@@ -882,6 +927,10 @@ window.__ModuleLoader__.load({
       const [codexCliLoading, setCodexCliLoading] = useState(false);
       const [codexCliModel, setCodexCliModel] = useState(() => readStoredModel(CODEX_CLI_MODEL_KEY));
       const [codexCliEffort, setCodexCliEffort] = useState(() => readStoredModel(CODEX_CLI_EFFORT_KEY));
+      const [opencodeState, setOpencodeState] = useState(null);
+      const [opencodeLoading, setOpencodeLoading] = useState(false);
+      const [opencodeModel, setOpencodeModel] = useState(() => readStoredModel(OPENCODE_MODEL_KEY));
+      const [opencodeEffort, setOpencodeEffort] = useState(() => readStoredModel(OPENCODE_EFFORT_KEY));
       const [codexCatalogs, setCodexCatalogs] = useState({});
       const [codexModel, setCodexModel] = useState(() => readStoredModel(CODEX_MODEL_KEY));
       const [codexEffort, setCodexEffort] = useState(() => readStoredModel(CODEX_EFFORT_KEY));
@@ -931,6 +980,8 @@ window.__ModuleLoader__.load({
         setClaudeLoading(false);
         setCodexCliState(null);
         setCodexCliLoading(false);
+        setOpencodeState(null);
+        setOpencodeLoading(false);
         const loadCli = (fetcher, setState, setLoading) => {
           (force ? fetcher(true, true) : fetcher()).then(async status => {
             if (!alive) return;
@@ -952,6 +1003,7 @@ window.__ModuleLoader__.load({
         loadCli(actions.listAntigravity, setGravity, setGravityLoading);
         loadCli(actions.listClaudeCode, setClaudeState, setClaudeLoading);
         loadCli(actions.listCodexCli, setCodexCliState, setCodexCliLoading);
+        loadCli(actions.listOpenCode, setOpencodeState, setOpencodeLoading);
         actions.listCodexHosts()
           .then(result => { if (alive) { setProfiles(result.profiles); setCodexCatalogs(result.catalogs); } })
           .catch(() => { if (alive) setProfiles(false); });
@@ -1047,9 +1099,22 @@ window.__ModuleLoader__.load({
         ? (codexCliEffortChoices.includes(codexCliEffort) ? codexCliEffort : (selectedCodexCliEntry.defaultEffort || codexCliEffortChoices[0]))
         : undefined;
 
+      const opencodeHint = !workspaceId ? t('noWorkspace') : !opencodeState ? t('opencodeChecking')
+        : opencodeState.error === 'restart' ? t('hostRestart')
+          : !opencodeState.available ? t('opencodeMissing') : opencodeLoading ? t('modelLoading')
+            : opencodeState.error === 'login' ? t('opencodeLogin') : '';
+      const opencodeModels = opencodeState?.models || [];
+      const selectedOpencodeEntry = opencodeModels.find(m => m.id === opencodeModel) || opencodeModels[0];
+      const selectedOpencode = selectedOpencodeEntry ? selectedOpencodeEntry.id : opencodeDefault;
+      const opencodeEffortChoices = Array.isArray(selectedOpencodeEntry?.efforts) ? selectedOpencodeEntry.efforts : [];
+      const selectedOpencodeEffort = opencodeEffortChoices.length
+        ? (opencodeEffortChoices.includes(opencodeEffort) ? opencodeEffort : (selectedOpencodeEntry.defaultEffort || opencodeEffortChoices[0]))
+        : undefined;
+
       const retry = profiles === false || profiles?.length === 0 || models?.length === 0 || gravity?.error || gravity?.available === false
         || claudeState?.error || claudeState?.available === false
         || codexCliState?.error || codexCliState?.available === false
+        || opencodeState?.error || opencodeState?.available === false
         || customAgents.some(item => !item.available || item.error);
 
       async function run(kind, extra) {
@@ -1063,6 +1128,7 @@ window.__ModuleLoader__.load({
           else if (kind === 'antigravity') await actions.startAntigravity(workspaceId, selected, selectedEffort);
           else if (kind === 'claude-code') await actions.startClaudeCode(workspaceId, selectedClaude, selectedClaudeEffort);
           else if (kind === 'codex-cli') await actions.startCodexCli(workspaceId, selectedCodexCli, selectedCodexCliEffort);
+          else if (kind === 'opencode') await actions.startOpenCode(workspaceId, selectedOpencode, opencodeEffortChoices.length ? selectedOpencodeEffort : undefined);
           else if (kind === 'history-import') await actions.importHistory(workspaceId, extra.sessionId, extra.title, showHistory);
           else if (kind.startsWith('custom:')) await actions.startCustomAgent(extra.id, workspaceId, extra.model);
           else await actions.startMiniMax(workspaceId, modelId);
@@ -1197,6 +1263,21 @@ window.__ModuleLoader__.load({
                 setCodexCliEffort(value);
                 storeModel(value, CODEX_CLI_EFFORT_KEY);
               }, 'dshmc-select-effort') : null)),
+          card('opencode', 'OpenCode', opencodeState?.error ? t('opencodeCatalog') : t('opencodeBody'),
+            h(OpenCodeMark, { size: 19 }), opencodeHint,
+            opencodeModels.length > 0 && h('div', { className: 'dshmc-control-row' },
+              select(t('opencodeModel'), selectedOpencode, opencodeModels.map(m => ({
+                id: m.id, label: m.id === opencodeDefault ? t('opencodeDefault') : m.name,
+              })), value => {
+                setOpencodeModel(value);
+                storeModel(value, OPENCODE_MODEL_KEY);
+              }, 'dshmc-select-grow'),
+              opencodeEffortChoices.length > 0 ? select(t('agyEffort'), selectedOpencodeEffort, opencodeEffortChoices.map(e => ({
+                id: e, label: EFFORT_LABELS[e] || (e === 'default' ? t('effortDefault') : e),
+              })), value => {
+                setOpencodeEffort(value);
+                storeModel(value, OPENCODE_EFFORT_KEY);
+              }, 'dshmc-select-effort') : null)),
           ...customAgents.map(agent => {
             const cHint = !workspaceId ? t('noWorkspace') : !agent.available ? t('customAcpMissing')
               : agent.error === 'login' ? t('customAcpLogin') : '';
@@ -1265,6 +1346,7 @@ window.__ModuleLoader__.load({
       if (route === codex || route === codexCli) return h(CodexMark, { size });
       if (route === agy) return h(AntigravityMark, { size });
       if (route === claude) return h(ClaudeMark, { size });
+      if (route === opencode) return h(OpenCodeMark, { size });
       if (typeof route === 'string' && route.startsWith('acp:')) return h(AcpMark, { size });
       return h(Mark, { size: Math.max(12, size - 1) });
     }
@@ -1926,19 +2008,21 @@ window.__ModuleLoader__.load({
       if (!isOrac) return null;
 
       const custom = typeof route === 'string' && route.startsWith('acp:');
-      if (route === agy || route === claude || route === codexCli || custom) {
+      if (route === agy || route === claude || route === codexCli || route === opencode || custom) {
         const [agentKey, metaKey, name, label] = route === agy
           ? ['antigravity', 'antigravity', 'Antigravity', t('agyModeLabel')]
           : route === claude ? ['claude-code', 'claudeCode', 'Claude Code', t('claudeModeLabel')]
           : route === codexCli ? ['codex-cli', 'codexCli', 'Codex CLI', t('codexCliModeLabel')]
+          : route === opencode ? ['opencode', 'opencode', 'OpenCode', t('opencodeModeLabel')]
           : [route, 'custom', activity?.meta?.custom?.name || route.slice(4)];
         const agent = activity?.meta?.[metaKey];
+        const optionalModes = custom || route === opencode;
         return h('span', { className: 'dshmc-pill', 'data-agent': agentKey, 'data-inline-dock': '' },
           agentMarkFor(route, 14),
           h('span', { className: 'dshmc-pill-name', title: name }, name),
-          (!custom || agent?.modes?.length > 1) && h(ModeSelect, {
+          (!optionalModes || agent?.modes?.length > 1) && h(ModeSelect, {
             key: sessionId + ':' + route, sessionId, actions, info: agent, t,
-            label: label || name + ' ' + t('customMode'),
+            label: optionalModes ? label : label || name + ' ' + t('customMode'),
           }),
           route === codexCli || route === agy ? quotaControl : null);
       }
@@ -2001,6 +2085,7 @@ window.__ModuleLoader__.load({
       const agyInfo = data && data.agents && data.agents.antigravity;
       const claudeInfo = data && data.agents && data.agents.claudeCode;
       const codexCliInfo = data && data.agents && data.agents.codexCli;
+      const opencodeInfo = data && data.agents && data.agents.opencode;
       const fmtAgent = info => (info?.available
         ? ((info.models ?? 0) > 0 ? `${t('installed')} · ${t('statusModels')}: ${String(info.models)}` : t('installed'))
         : t('absent'));
@@ -2011,6 +2096,7 @@ window.__ModuleLoader__.load({
       const agyText = fmtAgent(agyInfo);
       const claudeText = fmtAgent(claudeInfo);
       const codexCliText = fmtAgent(codexCliInfo);
+      const opencodeText = fmtAgent(opencodeInfo);
       const customList = Array.isArray(data?.agents?.custom) ? data.agents.custom : [];
       return h('section', { className: 'dshmc-status' },
         h('div', { className: 'dshmc-status-head' },
@@ -2028,6 +2114,7 @@ window.__ModuleLoader__.load({
           row('Antigravity CLI', agyText),
           row('Claude Code CLI', claudeText),
           row('Codex CLI', codexCliText),
+          row('OpenCode', opencodeText),
           ...customList.map(item => row(item.name, item.available
             ? ((item.models ?? 0) > 0 ? `${t('installed')} · ${t('statusModels')}: ${String(item.models)}` : t('installed'))
             : t('absent'))),
@@ -2059,6 +2146,8 @@ window.__ModuleLoader__.load({
     const CLAUDE_EFFORT_KEY = 'dsh-orac:claude-effort';
     const CODEX_CLI_MODEL_KEY = 'dsh-orac:codex-cli-model';
     const CODEX_CLI_EFFORT_KEY = 'dsh-orac:codex-cli-effort';
+    const OPENCODE_MODEL_KEY = 'dsh-orac:opencode-model';
+    const OPENCODE_EFFORT_KEY = 'dsh-orac:opencode-effort';
     const CODEX_MODEL_KEY = 'dsh-orac:codex-model';
     const CODEX_EFFORT_KEY = 'dsh-orac:codex-effort';
 
@@ -2083,8 +2172,9 @@ window.__ModuleLoader__.load({
           : route === agy ? t('agySession')
             : route === claude ? t('claudeSession')
               : route === codexCli ? t('codexCliSession')
-                : typeof route === 'string' && route.startsWith('acp:') ? `${t('customAcpSession')} (${route.slice(4)})`
-                  : t('minimaxSession'))
+                : route === opencode ? t('opencodeSession')
+                  : typeof route === 'string' && route.startsWith('acp:') ? `${t('customAcpSession')} (${route.slice(4)})`
+                    : t('minimaxSession'))
         : t('nativeTitle');
       const mark = isOrac ? agentMarkFor(route, 14) : h(DshMark, { size: 15 });
       return h('span', {

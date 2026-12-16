@@ -21,13 +21,14 @@ import { registerAntigravity } from './antigravity.js';
 import { registerClaudeCode } from './claude-code.js';
 import { isExecutableFile, nvmBinDirs } from './cli-utils.js';
 import { registerCodexCli } from './codex-cli.js';
+import { registerOpenCode } from './opencode.js';
 import { registerCodex } from './codex.js';
 import { registerCustomAcpAgents } from './custom-acp.js';
 import { diagnostics } from './diagnostics.js';
 import { unifiedDiff } from './diff.js';
 import { existingImports } from './history.js';
 import { mirrorSessions } from './importer.js';
-import { ANTIGRAVITY, CLAUDE_CODE, CODEX, CODEX_CLI, isFullAccessPreset, registerPicker } from './route.js';
+import { ANTIGRAVITY, CLAUDE_CODE, CODEX, CODEX_CLI, OPENCODE, isFullAccessPreset, registerPicker } from './route.js';
 import { defaultSessionRoot } from './session-store.js';
 import { PluginStore } from './store.js';
 import { modelSelectionEvent, renderTurns, titleEvent, titleFor } from './turns.js';
@@ -199,6 +200,7 @@ export function apply(ctx, config = {}) {
   let agyRoute = null;
   let claudeRoute = null;
   let codexCliRoute = null;
+  let opencodeRoute = null;
   let customAcp = null;
   let codexService = null;
 
@@ -312,6 +314,7 @@ export function apply(ctx, config = {}) {
   let antigravityStatus = () => ({ available: false, models: 0 });
   let claudeStatus = () => ({ available: false, models: 0 });
   let codexCliStatus = () => ({ available: false, models: 0 });
+  let opencodeStatus = () => ({ available: false, models: 0 });
 
   ctx.llm.registerAdapter([PROVIDER], adapter);
   ctx.inject(['agents', 'workspaceRegistry'], child => {
@@ -319,17 +322,21 @@ export function apply(ctx, config = {}) {
     agyRoute = registerAntigravity(child, config, { activity, toolActivity: config.toolActivity });
     claudeRoute = registerClaudeCode(child, config, { activity, toolActivity: config.toolActivity });
     codexCliRoute = registerCodexCli(child, config, { activity, toolActivity: config.toolActivity });
+    opencodeRoute = registerOpenCode(child, config, { activity, toolActivity: config.toolActivity });
     customAcp = registerCustomAcpAgents(child, config, { activity, toolActivity: config.toolActivity });
     antigravityStatus = () => agyRoute.status();
     claudeStatus = () => claudeRoute.status();
     codexCliStatus = () => codexCliRoute.status();
+    opencodeStatus = () => opencodeRoute.status();
     child.effect(() => () => {
       antigravityStatus = () => ({ available: false, models: 0 });
       claudeStatus = () => ({ available: false, models: 0 });
       codexCliStatus = () => ({ available: false, models: 0 });
+      opencodeStatus = () => ({ available: false, models: 0 });
       agyRoute = null;
       claudeRoute = null;
       codexCliRoute = null;
+      opencodeRoute = null;
       customAcp = null;
       agentsService = null;
     });
@@ -407,6 +414,7 @@ export function apply(ctx, config = {}) {
       await agyRoute?.pruneBindings(validIds);
       await claudeRoute?.pruneBindings(validIds);
       await codexCliRoute?.pruneBindings(validIds);
+      await opencodeRoute?.pruneBindings(validIds);
       await customAcp?.pruneBindings(validIds);
       await codexService?.prune?.(validIds);
     } catch {
@@ -470,6 +478,7 @@ export function apply(ctx, config = {}) {
         antigravity: antigravityStatus(),
         claudeCode: claudeStatus(),
         codexCli: codexCliStatus(),
+        opencode: opencodeStatus(),
         custom: customAcp?.status() ?? [],
       },
       lastSync: lastSync === null ? null : {
@@ -510,6 +519,7 @@ export function apply(ctx, config = {}) {
       codex: () => codexService?.info?.(sessionId, { skipModels: !fullMeta && !!changes?.knownAlias }),
       claudeCode: () => claudeRoute?.sessionInfo(sessionId),
       codexCli: () => codexCliRoute?.sessionInfo(sessionId),
+      opencode: () => opencodeRoute?.sessionInfo(sessionId),
       custom: () => customAcp?.sessionInfo(sessionId),
     };
     const keys = fullMeta ? Object.keys(lookups) : [...changes.providers];
@@ -758,6 +768,8 @@ export function apply(ctx, config = {}) {
           result = await claudeRoute.setMode(body.sessionId, body.mode);
         } else if (codexCliRoute && await codexCliRoute.sessionInfo(body.sessionId)) {
           result = await codexCliRoute.setMode(body.sessionId, body.mode);
+        } else if (opencodeRoute && await opencodeRoute.sessionInfo(body.sessionId)) {
+          result = await opencodeRoute.setMode(body.sessionId, body.mode);
         } else if (customAcp) {
           result = await customAcp.setMode(body.sessionId, body.mode);
         }
@@ -777,6 +789,7 @@ export function apply(ctx, config = {}) {
     || route === ANTIGRAVITY
     || route === CLAUDE_CODE
     || route === CODEX_CLI
+    || route === OPENCODE
     || (typeof route === 'string' && route.startsWith('acp:'));
 
   async function resolveSessionProvider(agent, sessionId) {
@@ -789,6 +802,7 @@ export function apply(ctx, config = {}) {
     if (agyRoute && await agyRoute.sessionInfo(sessionId).catch(() => null)) return ANTIGRAVITY;
     if (claudeRoute && await claudeRoute.sessionInfo(sessionId).catch(() => null)) return CLAUDE_CODE;
     if (codexCliRoute && await codexCliRoute.sessionInfo(sessionId).catch(() => null)) return CODEX_CLI;
+    if (opencodeRoute && await opencodeRoute.sessionInfo(sessionId).catch(() => null)) return OPENCODE;
     if (codexService && await codexService.info?.(sessionId).catch(() => null)) return CODEX;
     const customInfo = await customAcp?.sessionInfo(sessionId).catch(() => null);
     if (customInfo?.provider) return customInfo.provider;

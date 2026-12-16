@@ -1,6 +1,6 @@
 {
   "name": "dsh-orac",
-  "version": "0.4.5",
+  "version": "0.5.0",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -11,7 +11,7 @@
   "bugs": {
     "url": "https://github.com/weichuangxin420/dsh-orac/issues"
   },
-  "description": "Run MiniMax Code, VPS Codex, Antigravity CLI, Claude Code CLI, Codex CLI and custom ACP agents in native DSH workspace sessions.",
+  "description": "Run MiniMax Code, VPS Codex, Antigravity CLI, Claude Code CLI, Codex CLI, OpenCode and custom ACP agents in native DSH workspace sessions.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
@@ -19,7 +19,8 @@
     "codex",
     "claude-code",
     "antigravity",
-    "acp"
+    "acp",
+    "opencode"
   ],
   "engines": {
     "node": "^22.19.0 || >=24"
@@ -52,7 +53,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check host/index.js && node --check host/cli-utils.js && node --check host/acp.js && node --check host/adapter.js && node --check host/attachments.js && node --check host/route.js && node --check host/codex.js && node --check host/antigravity.js && node --check host/claude-code.js && node --check host/codex-cli.js && node --check host/custom-acp.js && node --check host/diff.js && node --check host/activity.js && node --check host/importer.js && node --check host/turns.js && node --check host/store.js && node --check host/watch.js && node --check host/quota.js && node --check host/history.js && node --check host/diagnostics.js && node --check client.js && node --check scripts/ui.mjs && node --check scripts/runtime.mjs",
+    "check": "node --check host/index.js && node --check host/cli-utils.js && node --check host/acp.js && node --check host/adapter.js && node --check host/attachments.js && node --check host/route.js && node --check host/codex.js && node --check host/antigravity.js && node --check host/claude-code.js && node --check host/codex-cli.js && node --check host/opencode.js && node --check host/custom-acp.js && node --check host/diff.js && node --check host/activity.js && node --check host/importer.js && node --check host/turns.js && node --check host/store.js && node --check host/watch.js && node --check host/quota.js && node --check host/history.js && node --check host/diagnostics.js && node --check client.js && node --check scripts/ui.mjs && node --check scripts/runtime.mjs",
     "test:ui": "node scripts/ui.mjs",
     "test:runtime": "node scripts/runtime.mjs"
   }

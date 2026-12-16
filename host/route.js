@@ -8,6 +8,7 @@ export const CODEX = 'codex-bridge';
 export const ANTIGRAVITY = 'antigravity-cli';
 export const CLAUDE_CODE = 'claude-code-cli';
 export const CODEX_CLI = 'codex-cli';
+export const OPENCODE = 'opencode-acp';
 
 function isUserMessage(message) {
   return message?.role === 'user' && (!message.source?.kind || message.source.kind === 'user');
@@ -600,7 +601,7 @@ export function createAgentAdapter(ctx, lifetime, route, extra = {}) {
         if (request.purpose !== undefined) {
           // As for MiniMax, keep title and compaction prompts off the working thread.
           const fallback = await ctx.agentDefaultModel.currentSelection();
-          if (!fallback || [CODEX, MINIMAX, ANTIGRAVITY, CLAUDE_CODE, CODEX_CLI].includes(fallback.provider) || String(fallback.provider ?? '').startsWith('acp:')) {
+          if (!fallback || [CODEX, MINIMAX, ANTIGRAVITY, CLAUDE_CODE, CODEX_CLI, OPENCODE].includes(fallback.provider) || String(fallback.provider ?? '').startsWith('acp:')) {
             throw new Error('未配置 DSH 辅助模型。');
           }
           const { reasoningEffort, ...rest } = request;

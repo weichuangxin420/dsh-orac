@@ -65,6 +65,18 @@ function defaultFetch(overrides = {}) {
         models: [{ id: 'minimax/MiniMax-M3.1-Flash', name: 'M3.1-Flash' }, { id: 'minimax/MiniMax-M4', name: 'M4' }],
       });
     }
+    if (url.startsWith('api/dsh-orac/opencode')) {
+      if (options.method === 'POST') return Response.json({ ok: true });
+      return Response.json({
+        ok: true,
+        available: true,
+        cached: url.includes('models=1'),
+        models: [
+          { id: 'opencode-default', name: 'OpenCode 默认模型', efforts: ['default', 'low', 'high', 'max'], defaultEffort: 'default' },
+          { id: 'opencode-go/deepseek-v4.1-flash', name: 'OpenCode Go / DeepSeek V4.1 Flash', efforts: ['default', 'low', 'high', 'max'], defaultEffort: 'default' },
+        ],
+      });
+    }
     if (url.startsWith('api/dsh-orac/codex-cli')) {
       if (options.method === 'POST') return Response.json({ ok: true });
       return Response.json({
@@ -241,6 +253,8 @@ test('every locale key the seat renders exists in both dictionaries', () => {
     'agyHistory', 'agyModeLabel', 'modeDefault', 'modePlan',
     'claudeSession', 'claudeBody', 'claudeMissing', 'claudeLogin', 'claudeModel', 'claudeModeLabel',
     'codexCliSession', 'codexCliBody', 'codexCliMissing', 'codexCliLogin', 'codexCliModel', 'codexCliModeLabel',
+    'opencodeSession', 'opencodeBody', 'opencodeMissing', 'opencodeLogin', 'opencodeChecking', 'opencodeDefault',
+    'opencodeModel', 'opencodeCatalog', 'opencodeModeLabel', 'effortDefault', 'modeBuild',
     'toolsSummary', 'toolRunning', 'toolCompleted', 'openInSidebar',
     'liveWorking', 'customAcpSession', 'customAcpMissing', 'customAcpLogin', 'customAcpDefault',
     'installed', 'absent', 'connections', 'retry',
@@ -491,9 +505,10 @@ test('four agents stay isolated across creations and fallback marks', async () =
   const agyId = await actions.startAntigravity('ws-1', 'gemini-4-neon-high');
   const claudeId = await actions.startClaudeCode('ws-1', 'claude-opus-4-6', 'max');
   const codexCliId = await actions.startCodexCli('ws-1', 'gpt-6.2-sol', 'high');
+  const opencodeId = await actions.startOpenCode('ws-1', 'opencode-go/deepseek-v4.1-flash', 'high');
 
   assert.deepEqual(sessions.started, ['ws-1']);
-  assert.deepEqual(sessions.opened, [miniId, codexId, agyId, claudeId, codexCliId]);
+  assert.deepEqual(sessions.opened, [miniId, codexId, agyId, claudeId, codexCliId, opencodeId]);
 
   const [, , renderMark] = calls.find(([kind, opts]) => kind === 'register' && opts.name === 'sidebar.session.row.leading');
   const emptyState = fn => fn({});
@@ -507,6 +522,7 @@ test('four agents stay isolated across creations and fallback marks', async () =
   assert.equal(titleFor(agyId), 't:agySession');
   assert.equal(titleFor(claudeId), 't:claudeSession');
   assert.equal(titleFor(codexCliId), 't:codexCliSession');
+  assert.equal(titleFor(opencodeId), 't:opencodeSession');
   assert.equal(titleFor('native-other'), 't:nativeTitle');
 });
 
@@ -529,6 +545,8 @@ test('sidebar mark follows saved selection for MiniMax, Codex, Antigravity and r
   assert.equal(row.type(row.props).props.title, 't:claudeSession');
   modelSelection.next = { provider: 'codex-cli' };
   assert.equal(row.type(row.props).props.title, 't:codexCliSession');
+  modelSelection.next = { provider: 'opencode-acp' };
+  assert.equal(row.type(row.props).props.title, 't:opencodeSession');
   modelSelection.next = { provider: 'minimax-code' };
   assert.equal(row.type(row.props).props.title, 't:minimaxSession');
   modelSelection.next = { provider: 'deepseek-account' };
@@ -543,6 +561,8 @@ test('MiniMax and Antigravity model preferences use distinct localStorage keys',
   storage.setItem('dsh-orac:antigravity-model', 'gemini-4-neon-high');
   storage.setItem('dsh-orac:claude-model', 'claude-opus-4-6');
   storage.setItem('dsh-orac:codex-cli-model', 'gpt-6.2-sol');
+  storage.setItem('dsh-orac:opencode-model', 'opencode-go/deepseek-v4.1-flash');
+  storage.setItem('dsh-orac:opencode-effort', 'high');
   const states = [];
   const react = {
     ...React,
@@ -562,6 +582,8 @@ test('MiniMax and Antigravity model preferences use distinct localStorage keys',
   assert.ok(states.includes('gemini-4-neon-high'));
   assert.ok(states.includes('claude-opus-4-6'));
   assert.ok(states.includes('gpt-6.2-sol'));
+  assert.ok(states.includes('opencode-go/deepseek-v4.1-flash'));
+  assert.ok(states.includes('high'));
 });
 
 test('StatusCard renders MiniMax, Codex and Antigravity availability rows', () => {
@@ -579,6 +601,7 @@ test('StatusCard renders MiniMax, Codex and Antigravity availability rows', () =
       antigravity: { available: true, models: 20 },
       claudeCode: { available: true, models: 6 },
       codexCli: { available: true, models: 11 },
+      opencode: { available: true, models: 43 },
     },
     lastSync: null,
     error: null,
@@ -606,6 +629,8 @@ test('StatusCard renders MiniMax, Codex and Antigravity availability rows', () =
   assert.match(text, /t:statusModels: 6/);
   assert.match(text, /Codex CLI/);
   assert.match(text, /t:statusModels: 11/);
+  assert.match(text, /OpenCode/);
+  assert.match(text, /t:statusModels: 43/);
   assert.match(text, /t:minimaxTitle/);
   assert.equal(renderConfig({ view: 'row' }), null);
 });
@@ -666,6 +691,13 @@ test('Antigravity effort, history import, mode switching, and native ApprovalDet
     useSessions: fn => fn({ byId: { 's-codex-cli': { projectionValues: { modelSelection: { lastUsed: { provider: 'codex-cli' } } } } } }),
   });
   assert.match(collectText(codexCliDock), /Codex CLI/);
+  const opencodeDock = renderDock({
+    sessionId: 's-opencode',
+    useSessions: fn => fn({ byId: { 's-opencode': { projectionValues: { modelSelection: { lastUsed: { provider: 'opencode-acp' } } } } } }),
+  });
+  assert.match(collectText(opencodeDock), /OpenCode/);
+  const opencodePill = opencodeDock.type(opencodeDock.props);
+  assert.equal(opencodePill.props['data-agent'], 'opencode');
 
   // Custom ACP agent discovery, session creation, sidebar mark, and live dock guard.
   const customList = await actions.listCustomAgents();
@@ -762,6 +794,7 @@ test('model switcher filters models per agent, narrows Codex by bound host, hide
     { id: 'antigravity-cli', name: 'Antigravity CLI', models: [{ id: 'agy-default', name: 'CLI Default' }, { id: 'gemini-4-neon', name: 'Gemini 4 Neon' }] },
     { id: 'claude-code-cli', name: 'Claude Code CLI', models: [{ id: 'claude-default', name: 'Default' }, { id: 'claude-opus-4-6', name: 'Opus 4.6' }] },
     { id: 'codex-cli', name: 'Codex CLI', models: [{ id: 'gpt-6.2-sol', name: 'GPT-6.2 Sol' }] },
+    { id: 'opencode-acp', name: 'OpenCode', models: [{ id: 'opencode-default', name: 'OpenCode 默认模型' }, { id: 'opencode-go/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' }] },
     { id: 'acp:claude-code', name: 'Claude Code', models: [{ id: 'acp-default', name: 'Default' }] },
   ];
 
@@ -808,6 +841,7 @@ test('model switcher filters models per agent, narrows Codex by bound host, hide
     ['s-mini', makeRawDir({ provider: 'minimax-code', model: 'minimax/MiniMax-M4' })],
     ['s-claude', makeRawDir({ provider: 'claude-code-cli', model: 'claude-default' })],
     ['s-codex-cli', makeRawDir({ provider: 'codex-cli', model: 'gpt-6.2-sol' })],
+    ['s-opencode', makeRawDir({ provider: 'opencode-acp', model: 'opencode-default' })],
     ['s-acp', makeRawDir({ provider: 'acp:claude-code', model: 'acp-default' })],
   ]);
 
@@ -873,6 +907,10 @@ test('model switcher filters models per agent, narrows Codex by bound host, hide
   assert.deepEqual((await resolver.directoryFor('s-mini').load()).groups.map(g => g.id), ['minimax-code']);
   assert.deepEqual((await resolver.directoryFor('s-claude').load()).groups.map(g => g.id), ['claude-code-cli']);
   assert.deepEqual((await resolver.directoryFor('s-codex-cli').load()).groups.map(g => g.id), ['codex-cli']);
+  assert.deepEqual((await resolver.directoryFor('s-opencode').load()).groups.map(g => g.id), ['opencode-acp']);
+  const opencodeOk = await resolver.directoryFor('s-opencode').select({ provider: 'opencode-acp', model: 'opencode-go/deepseek-v4.1-flash', reasoningEffort: 'max' });
+  assert.equal(opencodeOk.ok, true);
+  assert.deepEqual(modelPosts.at(-1), { sessionId: 's-opencode', provider: 'opencode-acp', model: 'opencode-go/deepseek-v4.1-flash', reasoningEffort: 'max' });
   assert.deepEqual((await resolver.directoryFor('s-acp').load()).groups.map(g => g.id), ['acp:claude-code']);
   const claudeCross = await resolver.directoryFor('s-claude').select({ provider: 'codex-cli', model: 'gpt-6.2-sol' });
   assert.equal(claudeCross.ok, false);
