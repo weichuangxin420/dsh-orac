@@ -332,8 +332,6 @@ window.__ModuleLoader__.load({
     }
     /** Workspace the shipped "+" asked for, read by the dialog when it opens. */
     let pendingWorkspaceId;
-    /** True while the dialog itself continues into the shipped new-session flow. */
-    let nativeCall = false;
 
     /** Two-way state shared by the row button and the overlay dialog. */
     const picker = { open: false, listeners: new Set() };
@@ -711,10 +709,24 @@ window.__ModuleLoader__.load({
         return models.some(m => m.id === preferred) ? preferred : models[0].id;
       }
 
-      /** Start a DSH-native conversation in the chosen workspace. */
-      function startNative(workspaceId) {
-        nativeCall = true;
-        try { uiWorkspace.startSession(workspaceId); } finally { nativeCall = false; }
+      /**
+       * Start a fresh DSH-native conversation in the chosen workspace.
+       *
+       * The shipped navigator reuses any blank Session in the workspace. A blank
+       * that ORAC bound to another agent keeps that model selection, so asking it
+       * for a "native" conversation could reopen an unused Codex/OpenCode/... one.
+       * Mint a new Session instead; DSH gives it the configured default model.
+       */
+      async function startNative(workspaceId) {
+        if (!workspaceId) {
+          uiWorkspace.startSession();
+          return undefined;
+        }
+        const created = await remote.session.create({ workspaceId });
+        if (!created || !created.ok) throw new Error(describe(created));
+        const sessionId = created.value.sessionId;
+        uiWorkspace.openSession(sessionId);
+        return sessionId;
       }
 
       async function startAgent(workspaceId, route, select) {
@@ -1123,7 +1135,7 @@ window.__ModuleLoader__.load({
         setBusy(kind);
         setError('');
         try {
-          if (kind === 'native') actions.startNative(workspaceId);
+          if (kind === 'native') await actions.startNative(workspaceId);
           else if (kind === 'codex') await actions.startCodex(workspaceId, profile.id, codexCatalog.length ? selectedCodex : undefined, codexEffortChoices.length ? selectedCodexEffort : undefined);
           else if (kind === 'antigravity') await actions.startAntigravity(workspaceId, selected, selectedEffort);
           else if (kind === 'claude-code') await actions.startClaudeCode(workspaceId, selectedClaude, selectedClaudeEffort);
@@ -2663,14 +2675,14 @@ window.__ModuleLoader__.load({
         }
         // The workspace row's "+" is shipped markup with no slot of its own, so
         // the seat intercepts the navigator call it makes and asks first. Calls
-        // that carry draft options (and the dialog's own native branch) pass through.
+        // that carry draft options pass through unchanged.
         ctx.effect(() => {
           const target = ctx.uiWorkspace;
           const original = target.startSession;
           if (typeof original !== 'function') return () => {};
           try {
             target.startSession = function startSession(workspaceId, options) {
-              if (nativeCall || options !== undefined) return original.call(target, workspaceId, options);
+              if (options !== undefined) return original.call(target, workspaceId, options);
               pendingWorkspaceId = workspaceId;
               setOpen(true);
               return undefined;

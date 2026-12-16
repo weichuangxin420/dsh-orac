@@ -1,5 +1,9 @@
 # 更新记录
 
+## 0.5.1
+
+- 修复：在 ORAC 选择器里点「DSH 原生会话」时，不再复用工作区里已有的空白会话。DSH 的 `uiWorkspace.startSession` 会复用任意 blank 会话，而 ORAC 创建的 Codex 等会话在发出第一条消息前都算 blank 且保留原来的模型绑定，导致选原生却打开了之前没用过的 Codex VPS 空会话。现在原生会话由宿主新建，再打开这个新会话，使用 DSH 配置的默认模型；没有指定工作区时保持原导航行为。
+
 ## 0.5.0
 
 - 新增 **OpenCode** 外接助手（「新建会话」选择器卡片、侧边栏标题标记、模型与推理档位选择）：通过本机 `opencode acp`（Agent Client Protocol v1）接入 OpenCode CLI。

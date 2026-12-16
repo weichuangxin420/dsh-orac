@@ -357,7 +357,7 @@ test('startMiniMax surfaces a refused session binding, archives the Session and 
   assert.deepEqual(sessions.archived, ['sess-new']);
 });
 
-test('the shipped new-session navigator asks first, and the dialog can pass through', () => {
+test('the shipped new-session navigator asks first, and the dialog can pass through', async () => {
   const { plugin } = loadPlugin();
   const { ctx, sessions } = makeContext();
   plugin.apply(ctx);
@@ -365,8 +365,9 @@ test('the shipped new-session navigator asks first, and the dialog can pass thro
   assert.deepEqual(sessions.started, []);
   ctx.uiWorkspace.startSession('ws-draft', { prompt: 'hi' });
   assert.deepEqual(sessions.started, ['ws-draft']);
-  plugin.createActions(ctx).startNative('ws-native');
-  assert.deepEqual(sessions.started, ['ws-draft', 'ws-native']);
+  assert.equal(await plugin.createActions(ctx).startNative('ws-native'), 'sess-new');
+  assert.deepEqual(sessions.started, ['ws-draft']);
+  assert.deepEqual(sessions.opened, ['sess-new']);
 });
 
 test('the row mark asks the controller to load the projection once per Session', () => {
@@ -381,11 +382,33 @@ test('the row mark asks the controller to load the projection once per Session',
   assert.deepEqual(sessions.projections, ['s1', 's1']);
 });
 
-test('startNative delegates to the shell navigator with the picked workspace', () => {
+test('startNative mints a fresh native Session instead of letting the navigator reuse a blank one', async () => {
   const { plugin } = loadPlugin();
-  const { ctx, sessions } = makeContext();
-  plugin.createActions(ctx).startNative('ws-2');
-  assert.deepEqual(sessions.started, ['ws-2']);
+  const { ctx, sessions, remote } = makeContext();
+  const requests = [];
+  remote.session.create = async args => { requests.push(args); return { ok: true, value: { sessionId: 'native-new' } }; };
+  const actions = plugin.createActions(ctx);
+  assert.equal(await actions.startNative('ws-2'), 'native-new');
+  assert.deepEqual(requests, [{ workspaceId: 'ws-2' }]);
+  assert.deepEqual(sessions.opened, ['native-new']);
+  assert.deepEqual(sessions.started, [], 'uiWorkspace.startSession would reuse any blank Session in the workspace');
+});
+
+test('startNative surfaces a refused creation and opens nothing', async () => {
+  const { plugin } = loadPlugin();
+  const { ctx, sessions, remote } = makeContext();
+  remote.session.create = async () => ({ ok: false, error: { code: 'session/unavailable', message: 'no workspace' } });
+  await assert.rejects(plugin.createActions(ctx).startNative('ws-1'), /session\/unavailable: no workspace/);
+  assert.deepEqual(sessions.opened, []);
+  assert.deepEqual(sessions.started, []);
+});
+
+test('startNative without a workspace keeps the shipped navigator behaviour', async () => {
+  const { plugin } = loadPlugin();
+  const { ctx, sessions, remote } = makeContext();
+  remote.session.create = async () => assert.fail('must not create a Session without a workspace');
+  await plugin.createActions(ctx).startNative(undefined);
+  assert.deepEqual(sessions.started, [undefined]);
 });
 
 test('startCodex opens a native workspace session without changing the global DSH model', async () => {
@@ -450,8 +473,9 @@ test('missing profiles and binding failures never open a session on the wrong ag
   await assert.rejects(actions.startCodex('ws', 'old'), /host removed/);
   assert.deepEqual(sessions.opened, []);
   assert.deepEqual(sessions.archived, ['sess-new']);
-  actions.startNative('ws');
-  assert.deepEqual(sessions.started, ['ws']);
+  assert.equal(await actions.startNative('ws'), 'sess-new');
+  assert.deepEqual(sessions.opened, ['sess-new']);
+  assert.deepEqual(sessions.started, []);
 });
 
 test('startAntigravity creates and binds a workspace session and supports refresh queries', async () => {
@@ -499,7 +523,7 @@ test('four agents stay isolated across creations and fallback marks', async () =
   plugin.apply(ctx);
   const actions = plugin.createActions(ctx);
 
-  actions.startNative('ws-1');
+  const nativeId = await actions.startNative('ws-1');
   const miniId = await actions.startMiniMax('ws-1', 'minimax/MiniMax-M4');
   const codexId = await actions.startCodex('ws-1', 'saved');
   const agyId = await actions.startAntigravity('ws-1', 'gemini-4-neon-high');
@@ -507,8 +531,8 @@ test('four agents stay isolated across creations and fallback marks', async () =
   const codexCliId = await actions.startCodexCli('ws-1', 'gpt-6.2-sol', 'high');
   const opencodeId = await actions.startOpenCode('ws-1', 'opencode-go/deepseek-v4.1-flash', 'high');
 
-  assert.deepEqual(sessions.started, ['ws-1']);
-  assert.deepEqual(sessions.opened, [miniId, codexId, agyId, claudeId, codexCliId, opencodeId]);
+  assert.deepEqual(sessions.started, []);
+  assert.deepEqual(sessions.opened, [nativeId, miniId, codexId, agyId, claudeId, codexCliId, opencodeId]);
 
   const [, , renderMark] = calls.find(([kind, opts]) => kind === 'register' && opts.name === 'sidebar.session.row.leading');
   const emptyState = fn => fn({});
@@ -523,6 +547,7 @@ test('four agents stay isolated across creations and fallback marks', async () =
   assert.equal(titleFor(claudeId), 't:claudeSession');
   assert.equal(titleFor(codexCliId), 't:codexCliSession');
   assert.equal(titleFor(opencodeId), 't:opencodeSession');
+  assert.equal(titleFor(nativeId), 't:nativeTitle');
   assert.equal(titleFor('native-other'), 't:nativeTitle');
 });
 
