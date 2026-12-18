@@ -167,9 +167,14 @@ function toResolvedModel(entry, contextWindow) {
   };
 }
 
-async function cliOutput(command, args, signal) {
+// Every agy one-shot command boots the language server, refreshes the account
+// and fetches remote flags before it prints anything. On a cold account that
+// takes 10–15s, so `models` and `usage` get a wider budget than a normal CLI call.
+export const CLI_TIMEOUTS = Object.freeze({ default: 15_000, catalog: 30_000, quota: 45_000 });
+
+async function cliOutput(command, args, signal, timeoutMs = CLI_TIMEOUTS.default) {
   const task = execute(command, args, {
-    signal, timeout: 15_000, windowsHide: true, cwd: os.homedir(), maxBuffer: 512 * 1024,
+    signal, timeout: timeoutMs, windowsHide: true, cwd: os.homedir(), maxBuffer: 512 * 1024,
     env: { ...process.env, PATH: [path.dirname(command), process.env.PATH].filter(Boolean).join(path.delimiter) },
   });
   task.child.stdin?.on('error', () => {});
@@ -198,7 +203,7 @@ function quotaFailure(cause) {
 // agy models uses the same full model IDs (including reasoning level) as
 // session/set_model. No temporary conversation is needed to list them.
 async function discover(command, signal) {
-  const stdout = await cliOutput(command, ['models'], signal);
+  const stdout = await cliOutput(command, ['models'], signal, CLI_TIMEOUTS.catalog);
   const models = [];
   for (const line of stdout.split(/\r?\n/u)) {
     const [id, label] = line.trim().split('\t');
@@ -316,7 +321,7 @@ export function createAntigravity({
   onCatalogChange,
   makeClient = options => new AcpClient(options),
   list = discover,
-  usage = async (bin, signal) => JSON.parse(await cliOutput(bin, ['usage', '--json'], signal)),
+  usage = async (bin, signal) => JSON.parse(await cliOutput(bin, ['usage', '--json'], signal, CLI_TIMEOUTS.quota)),
   onQuotaChange,
   idleMs = IDLE_MS,
 }) {

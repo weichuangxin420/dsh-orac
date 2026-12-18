@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { AcpError } from '../host/acp.js';
-import { createAntigravity, findAntigravity, groupModels, registerAntigravity } from '../host/antigravity.js';
+import { CLI_TIMEOUTS, createAntigravity, findAntigravity, groupModels, registerAntigravity } from '../host/antigravity.js';
 import { antigravityLimits } from '../host/quota.js';
 import { ANTIGRAVITY } from '../host/route.js';
 
@@ -14,6 +14,12 @@ const user = text => ({ role: 'user', source: { kind: 'user' }, content: [{ type
 function usageResponse(groups) {
   return { status: 'SUCCESS', command: { name: 'usage', data: { groups } }, response: 'unused output' };
 }
+
+test('agy one-shot commands get more than the 15s startup time: usage 45s and models 30s', () => {
+  assert.equal(CLI_TIMEOUTS.default, 15_000);
+  assert.ok(CLI_TIMEOUTS.quota >= 45_000);
+  assert.ok(CLI_TIMEOUTS.catalog >= 30_000);
+});
 
 test('agy usage converts remaining fractions, preserves zero and filters invalid or expired buckets', () => {
   const now = Date.parse('2026-12-13T12:00:00Z');
